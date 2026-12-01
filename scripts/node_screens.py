@@ -23,6 +23,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'package'))
 from node_groups import NODE_GROUPS, node_group
+from screen_config import screens_for_group
 
 IOC_WINDOW = 'mncl-ioc'
 
@@ -165,7 +166,7 @@ class ScreenManager:
 
     def open(self):
         errors = []
-        for name in self.screens:
+        for name in screens_for_group(self.screens, self.group):
             try:
                 sessions = self.sessions().get(name, [])
                 if len(sessions) > 1:

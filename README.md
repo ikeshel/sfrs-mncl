@@ -54,8 +54,9 @@ To update only the Python dependencies later:
 ## Configuration and launch
 
 Review `config/mbs_nodes.yaml` and `config/node_screens.yaml` before connecting.
-Console helpers also use `config/list_of_nodes.conf` and
-`config/list_of_screens.conf`; keep these consistent with the YAML configuration.
+The console launcher uses the same `config/mbs_nodes.yaml` host list as the managers.
+Legacy shell helpers still use `config/list_of_nodes.conf`; screen helpers use
+`config/list_of_screens.conf`. Keep these consistent with the YAML configuration.
 Some scripts contain site-specific usernames, hostnames, and paths that must be
 adapted to your installation.
 
@@ -132,18 +133,29 @@ Console checkboxes also refresh every second using the local window titles
 The **Open/Close node konsoles** and **Open/Close all konsoles** items are checked
 only when all console windows they control are open. Window checks run in the
 background through `wmctrl`; a failed check leaves the previous state unchanged.
+Console positions are kept inside individual monitors and the desktop work area.
+Opening an existing console brings it to the current desktop and repositions it
+without launching a duplicate. Console launcher failures are printed to stderr.
 
-**Open screens** creates all six remote GNU Screen sessions: `com`, `mbs`, `web`,
-`ioc_mbs`, `ioc_nhv`, and `ioc_phv`. It also starts the MBS PC monitoring IOC in
-`ioc_mbs` on every node, including TimeSorter. On MUSIC nodes it additionally
-starts the NHV and PHV IOCs in their corresponding screens. Opening a console
+**Open screens** creates the following remote GNU Screen sessions and starts
+the corresponding IOCs. **Open/Close node konsoles** uses the same selection:
+
+| Nodes | Screens |
+| --- | --- |
+| MUSIC | `com`, `mbs`, `web`, `ioc_mbs`, `ioc_nhv`, `ioc_phv` |
+| TimeSorter, PLSCI, SCIFI | `com`, `mbs`, `web`, `ioc_mbs` |
+
+The MBS PC monitoring IOC starts in `ioc_mbs` on every node. MUSIC nodes also
+start the NHV and PHV IOCs in their corresponding screens. Opening a console
 also runs this preparation. Existing IOC processes are reused; an IOC already
 running outside its intended screen is reported instead of starting a duplicate.
 MBS acquisition and WebMBS retain their separate start actions.
 
 **Kill screens** exits the managed IOCs, terminates any that do not exit, and
-closes all configured sessions. Closing a console or manager window leaves the
-remote processes running. Stopping an HV IOC stops its software connection;
+closes all configured sessions, including old NHV/PHV sessions on non-MUSIC PCs.
+Closing all consoles also includes any old HV consoles; checkbox status only
+requires the screens applicable to that node. Closing a console or manager window
+leaves the remote processes running. Stopping an HV IOC stops its software connection;
 it does not issue a command to switch off the hardware HV outputs.
 
 An individual manager can also be launched directly:
@@ -192,9 +204,10 @@ commands, and environments in `config/screen_iocs.yaml` there. The defaults are:
 The MUSIC launchers select each host's chamber and serial device. Install/build
 these IOCs separately and adjust the paths if the remote installations differ.
 The helper identifies the node group using `config/mbs_nodes.yaml` and the short
-hostname; the node manager passes its group explicitly. Non-MUSIC nodes keep
-empty NHV/PHV screens. IOC console logs are in `logs/<hostname>_<screen>.log` on
-the remote PC. Helpers can also be run directly on that PC:
+hostname; the node manager and console launcher pass its group explicitly.
+Non-MUSIC nodes do not create NHV/PHV screens. IOC console logs are in
+`logs/<hostname>_<screen>.log` on the remote PC. Helpers can also be run directly
+on that PC:
 
 ```bash
 ~/sfrs-mncl/bin/check_screens.csh

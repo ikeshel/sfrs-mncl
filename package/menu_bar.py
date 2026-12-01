@@ -17,6 +17,7 @@ sys.path.append('package')
 from mbs_node      import MBSNode
 from ssh_commander import SSHCommander
 from node_groups import node_group
+from screen_config import screens_for_node
 from konsole_status import KonsoleWindowMonitor, console_title
 
 #==============================================================================
@@ -227,7 +228,8 @@ class MenuBarManager(SSHCommander):
 
     def _update_konsole_actions(self, titles):
         for action, nodes, screens in self._konsole_bindings:
-            expected = {console_title(node, screen) for node in nodes() for screen in screens}
+            expected = {console_title(node, screen) for node in nodes()
+                        for screen in screens_for_node(screens, node)}
             action.setChecked(bool(expected) and expected.issubset(titles))
 
     def refresh_konsole_status(self):
@@ -253,7 +255,9 @@ class MenuBarManager(SSHCommander):
             logger.debug(f"Closing konsoles for nodes: {node_list} and screens: {screen_list}")
 
         for node in node_list:
-            for screen in screen_list:
+            # Closing also clears any HV consoles left from the previous configuration.
+            screens = screens_for_node(screen_list, node) if checked else screen_list
+            for screen in screens:
                 logger.debug(f"Processing: {node}-{screen}")
                 node.konsole_manager(screen, action)
         self.refresh_konsole_status()

@@ -160,6 +160,8 @@ class SuperFrsNavigationTests(unittest.TestCase):
 
     def test_overview_actions_forward_to_running_node_proxies(self):
         node = Mock()
+        node.directory = 'FHF1_SCIFI3'
+        node.name = 'FHF1 SciFi3'
         self.processes.nodes = [node]
         self.window.show_all_dashboards()
         node.show_hide_dashboard.assert_called_once_with()
@@ -167,6 +169,9 @@ class SuperFrsNavigationTests(unittest.TestCase):
         node.open_external_browser.assert_called_once_with()
         self.window.konsole_action(self.window.nodes, ['com'], True)
         node.konsole_manager.assert_called_once_with('com', 'open')
+        node.konsole_manager.reset_mock()
+        self.window.konsole_action(self.window.nodes, ['ioc_mbs', 'ioc_nhv', 'ioc_phv'], True)
+        node.konsole_manager.assert_called_once_with('ioc_mbs', 'open')
 
     def test_launch_error_is_shown(self):
         self.processes.open_node.side_effect = RuntimeError('Cannot start test node')

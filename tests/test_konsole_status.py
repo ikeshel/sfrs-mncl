@@ -139,6 +139,42 @@ class ConsoleMenuTests(unittest.TestCase):
         for node in self.window.nodes:
             self.assertEqual(node.konsole_manager.call_args_list, [call('com', 'close'), call('mbs', 'close')])
 
+    def test_non_music_console_actions_and_checkboxes_exclude_hv_iocs(self):
+        for group in ('SCIFI', 'PLSCI', 'TIMESORTER'):
+            window = self.fixture.controller.open_group(group)
+            for node in window.nodes:
+                node.konsole_manager = Mock()
+            window.konsole_action(window.nodes, window.list_screens, True)
+            titles = set()
+            for node in window.nodes:
+                self.assertEqual(node.konsole_manager.call_args_list, [
+                    call(screen, 'open') for screen in ('mbs', 'web', 'com', 'ioc_mbs')])
+                titles.update(console_title(node, screen) for screen in ('mbs', 'web', 'com', 'ioc_mbs'))
+            window._update_konsole_actions(titles)
+            self.assertTrue(window.toggle_all_konsoles.isChecked())
+            for actions in window.node_console_actions.values():
+                self.assertTrue(actions['all'].isChecked())
+            for node in window.nodes:
+                node.konsole_manager.reset_mock()
+            window.konsole_action(window.nodes, window.list_screens, False)
+            for node in window.nodes:
+                self.assertEqual(node.konsole_manager.call_args_list, [
+                    call(screen, 'close') for screen in window.list_screens])
+
+    def test_mixed_group_aggregate_requires_only_applicable_screens(self):
+        scifi = self.fixture.controller.open_group('SCIFI').nodes[0]
+        music = self.window.nodes[0]
+        action = self.window.menuBar().addAction('Mixed node consoles')
+        self.window._track_konsole_action(action, lambda: [music, scifi], self.window.list_screens)
+        action.setCheckable(True)
+        titles = {console_title(music, screen) for screen in self.window.list_screens}
+        titles.update(console_title(scifi, screen) for screen in ('mbs', 'web', 'com', 'ioc_mbs'))
+        self.window._update_konsole_actions(titles)
+        self.assertTrue(action.isChecked())
+        titles.remove(console_title(music, 'ioc_nhv'))
+        self.window._update_konsole_actions(titles)
+        self.assertFalse(action.isChecked())
+
 
 if __name__ == '__main__':
     unittest.main()

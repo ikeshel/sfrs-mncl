@@ -16,6 +16,15 @@ from unittest.mock import patch
 
 import yaml
 from scripts import node_screens
+from screen_config import screens_for_node
+
+
+class ScreenSelectionTests(unittest.TestCase):
+    def test_timesorter_music_svg_does_not_enable_hv_screens(self):
+        node = {'directory': 'TimeSorter', 'node_name': 'Time Sorter', 'pc_type': 'intel_music'}
+        self.assertEqual(screens_for_node(
+            ['com', 'ioc_nhv', 'ioc_phv', 'ioc_mbs', 'web', 'mbs'], node),
+            ['com', 'ioc_mbs', 'web', 'mbs'])
 
 
 @unittest.skipUnless(shutil.which('screen'), 'GNU Screen is required')
@@ -77,6 +86,7 @@ class ScreenLifecycleTests(unittest.TestCase):
         self.manager.group = 'SCIFI'
         self.manager.screen('-dmS', 'ioc_mbs_backup')
         self.assertEqual(self.manager.open(), [])
+        self.assertEqual(set(self.manager.sessions()), {'com', 'mbs', 'web', 'ioc_mbs', 'ioc_mbs_backup'})
         iocs = self.running_iocs()
         self.assertEqual(len(iocs), 1)
         process = next(iter(iocs.values()))
@@ -95,6 +105,7 @@ class ScreenLifecycleTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn('already runs outside', errors[0])
         self.assertEqual(set(self.running_iocs()), {outside.pid})
+        self.assertEqual(set(self.manager.sessions()), {'com', 'mbs', 'web', 'ioc_mbs'})
         self.assertEqual(self.manager.stop(), [])
         self.assertIsNone(outside.poll())
 
@@ -105,8 +116,18 @@ class ScreenLifecycleTests(unittest.TestCase):
         errors = self.manager.open()
         self.assertEqual(len(errors), 1)
         self.assertIn('missing IOC directory or executable', errors[0])
-        self.assertEqual(set(self.manager.sessions()), set(self.manager.screens))
+        self.assertEqual(set(self.manager.sessions()), {'com', 'mbs', 'web', 'ioc_mbs'})
         self.assertEqual(self.running_iocs(), {})
+
+    def test_kill_cleans_legacy_hv_screens_on_non_music_node(self):
+        self.manager.group = 'SCIFI'
+        self.manager.screen('-dmS', 'ioc_nhv')
+        self.manager.screen('-dmS', 'ioc_phv')
+        self.assertEqual(self.manager.open(), [])
+        self.assertEqual(len(self.running_iocs()), 1)
+        self.assertIn('ioc_nhv', self.manager.sessions())
+        self.assertEqual(self.manager.stop(), [])
+        self.assertEqual(self.manager.sessions(), {})
 
     def test_graceful_exit_and_restart_after_ioc_exits(self):
         self.manager.group = 'TIMESORTER'
