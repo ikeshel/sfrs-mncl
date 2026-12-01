@@ -133,6 +133,19 @@ The **Open/Close node konsoles** and **Open/Close all konsoles** items are check
 only when all console windows they control are open. Window checks run in the
 background through `wmctrl`; a failed check leaves the previous state unchanged.
 
+**Open screens** creates all six remote GNU Screen sessions: `com`, `mbs`, `web`,
+`ioc_mbs`, `ioc_nhv`, and `ioc_phv`. It also starts the MBS PC monitoring IOC in
+`ioc_mbs` on every node, including TimeSorter. On MUSIC nodes it additionally
+starts the NHV and PHV IOCs in their corresponding screens. Opening a console
+also runs this preparation. Existing IOC processes are reused; an IOC already
+running outside its intended screen is reported instead of starting a duplicate.
+MBS acquisition and WebMBS retain their separate start actions.
+
+**Kill screens** exits the managed IOCs, terminates any that do not exit, and
+closes all configured sessions. Closing a console or manager window leaves the
+remote processes running. Stopping an HV IOC stops its software connection;
+it does not issue a command to switch off the hardware HV outputs.
+
 An individual manager can also be launched directly:
 
 ```bash
@@ -157,6 +170,7 @@ The desktop installer does not provision remote acquisition nodes. They need:
 
 - An SSH server, a configured login account, and SSH access from the desktop.
 - GNU Screen (`screen`) and the C shell required by remote helper scripts.
+- Python 3.9+ and PyYAML (`python3-yaml` on Debian/Ubuntu) for screen/IOC management.
 - The site-specific MBS/DABC software, configuration, and hardware drivers.
 - `gosipcmd` for register access; its path is configured in `package/ssh_commander.py`.
 - The relevant EPICS IOCs and process variables for monitoring scripts and panels.
@@ -165,6 +179,30 @@ Remote scripts also assume particular repository and detector directories.
 Check these paths and the EPICS network setup with the acquisition environment.
 Tools such as `gosipcmd` and the MBS installation are supplied by that environment,
 not by the desktop dependency lists.
+
+Update this checkout at `~/sfrs-mncl` on each remote PC too. Configure IOC paths,
+commands, and environments in `config/screen_iocs.yaml` there. The defaults are:
+
+| Screen | Nodes | Working directory | Command | CA server port |
+| --- | --- | --- | --- | --- |
+| `ioc_mbs` | All | `~/sfrs-mbspc-ioc` | `bin/linux-x86_64/mbspc iocBoot/st.cmd` | 5064 |
+| `ioc_nhv` | MUSIC | `~/EPICS/iocs/sfrs-music-ndt1470-ioc` | `./run.sh` | 5068 |
+| `ioc_phv` | MUSIC | `~/EPICS/iocs/sfrs-music-n1410-ioc` | `./run.sh` | 5066 |
+
+The MUSIC launchers select each host's chamber and serial device. Install/build
+these IOCs separately and adjust the paths if the remote installations differ.
+The helper identifies the node group using `config/mbs_nodes.yaml` and the short
+hostname; the node manager passes its group explicitly. Non-MUSIC nodes keep
+empty NHV/PHV screens. IOC console logs are in `logs/<hostname>_<screen>.log` on
+the remote PC. Helpers can also be run directly on that PC:
+
+```bash
+~/sfrs-mncl/bin/check_screens.csh
+~/sfrs-mncl/bin/kill_screens.csh
+```
+
+The `.csh` filenames are retained for existing callers; these two wrappers now
+use `/bin/sh` to invoke the shared Python helper.
 
 The legacy demonstration `scripts/dbus_konsole_tabs.sh` calls `qdbus`, whereas
 `konsole_manager.py` uses `qdbus6`. The default dependency list supplies `qdbus6`;

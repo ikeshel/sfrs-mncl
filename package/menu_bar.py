@@ -59,7 +59,7 @@ class MenuBarManager(SSHCommander):
         self.node_menu.aboutToShow.connect(self.refresh_konsole_status)
 
         self.node_menu.addSeparator() #---------------------------------------------
-        self.node_menu.addAction("Check all screens").triggered.connect(self.check_all_screens)
+        self.node_menu.addAction("Open all screens").triggered.connect(self.check_all_screens)
 
         self.node_menu.addSeparator() #---------------------------------------------
         self.node_menu.addAction("Restart all processes").triggered.connect(self.restart_all_processes)
@@ -87,9 +87,15 @@ class MenuBarManager(SSHCommander):
     def check_all_screens(self):
         logger.debug("Checking all screens on all nodes...")
 
+        failed = []
         for node in reversed(self.nodes):
-            node.check_screens()
-        logger.success("All screens checked on all nodes.") 
+            if node.check_screens() is False:
+                failed.append(node.name)
+        if failed:
+            logger.error(f"Screen preparation failed on: {', '.join(failed)}")
+            return False
+        logger.success("Screen preparation requested on all nodes.")
+        return True
 
     #==========================================================================
     def start_mbs_processes(self):

@@ -237,11 +237,10 @@ def open_konsol(title:str, mbs_node:str, screen:str)->None:
         logger.warning(f"Already running: {title}")
         return
 
+    # Prepare the IOCs even when a console is opened without the node menu first.
     remote_cmd = (
-        f"screen -dr {shlex.quote(screen)} "      # Detach and reattach if already running
-        f"|| screen -r {shlex.quote(screen)} "    # Reattach if running
-        f"|| screen -S {shlex.quote(screen)} "    # Create new session if doesn't exist
-        f"|| echo 'screen session {screen} not found on {mbs_node}'"  # Fallback error message
+        '~/sfrs-mncl/bin/check_screens.csh; '
+        f'screen -dr {shlex.quote(screen)}'
     )
 
     local_cmd = f"ssh -X {shlex.quote(mbs_node)} -t {shlex.quote(remote_cmd)};bash -lc 'echo Session ended; exec bash'"

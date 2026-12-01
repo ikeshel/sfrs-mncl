@@ -1,24 +1,5 @@
-#!/bin/csh
-
-# i.keshelashvili@gsi.de
-
-set conf_file = "$HOME/sfrs-mncl/config/list_of_screens.conf"
-
-if (! -f $conf_file) then
-    echo "\033[5;31mError: $conf_file file not found\033[0m"
-    exit 1
-endif
-
-source $HOME/sfrs-mncl/bin/read_config.csh
-
-foreach session ($list_paras)
-    # Check if screen session already exists
-    if (`screen -ls | grep -c "\.$session"` == 0) then
-        echo "Creating screen session: $session"
-        screen -dmS $session
-    else
-        echo "Screen session '$session' already exists"
-    endif
-end
-
-
+#!/bin/sh
+# Open every configured screen and start the node's IOCs; keep the legacy filename.
+# Author: Irakli Keshelashvili <i.keshelashvili@gsi.de>
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec python3 "$script_dir/../scripts/node_screens.py" open "$@"

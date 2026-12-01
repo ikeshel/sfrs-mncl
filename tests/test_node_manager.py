@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -240,6 +241,32 @@ class NodeManagerTests(unittest.TestCase):
         window = self.controller.open_group('MUSIC')
         self.app.processEvents()
         self.assertEqual((window.width(), window.height()), (1000, 500))
+
+    def test_screen_preparation_passes_group_and_reports_remote_failures(self):
+        node = self.controller.open_group('MUSIC').nodes[0]
+        with patch('mbs_node.subprocess.run') as run:
+            run.return_value = subprocess.CompletedProcess([], 0, 'IOCs started', '')
+            self.assertTrue(node.check_screens())
+            args = run.call_args.args[0]
+            self.assertIn(f'{node.username}@{node.node_host}', args)
+            self.assertEqual(args[-1], '~/sfrs-mncl/bin/check_screens.csh --group MUSIC')
+            self.assertFalse(run.call_args.kwargs.get('shell', False))
+            run.return_value = subprocess.CompletedProcess([], 1, '', 'IOC missing')
+            self.assertFalse(node.check_screens())
+            run.side_effect = subprocess.TimeoutExpired('ssh', 40)
+            self.assertFalse(node.check_screens())
+
+    def test_kill_screens_uses_shared_shutdown_and_honors_cancel(self):
+        node = self.controller.open_group('TIMESORTER').nodes[0]
+        buttons = mbs_node.QtWidgets.QMessageBox.StandardButton
+        with patch('mbs_node.QtWidgets.QMessageBox.question', return_value=buttons.No), \
+                patch.object(node, '_manage_screens') as shutdown:
+            self.assertFalse(node.kill_screens())
+            shutdown.assert_not_called()
+        with patch('mbs_node.QtWidgets.QMessageBox.question', return_value=buttons.Yes), \
+                patch.object(node, '_manage_screens', return_value=True) as shutdown:
+            self.assertTrue(node.kill_screens())
+            shutdown.assert_called_once_with('kill_screens.csh')
 
     def test_bulk_actions_and_status_stay_in_their_window(self):
         self.controller.open_selection('ALL')

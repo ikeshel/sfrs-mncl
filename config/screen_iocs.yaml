@@ -1,0 +1,26 @@
+# IOC commands run inside the named remote GNU Screen sessions.
+# Author: Irakli Keshelashvili <i.keshelashvili@gsi.de>
+iocs:
+  ioc_mbs:
+    directory: ~/sfrs-mbspc-ioc
+    command: [bin/linux-x86_64/mbspc, iocBoot/st.cmd]
+    executable: mbspc
+    environment:
+      EPICS_CAS_SERVER_PORT: '5064'
+
+  # Use the MUSIC launchers to select the host's chamber and USB devices.
+  ioc_nhv:
+    groups: [MUSIC]
+    directory: ~/EPICS/iocs/sfrs-music-ndt1470-ioc
+    command: [./run.sh]
+    executable: musicNdt1470
+    environment:
+      EPICS_CAS_SERVER_PORT: '5068'
+
+  ioc_phv:
+    groups: [MUSIC]
+    directory: ~/EPICS/iocs/sfrs-music-n1410-ioc
+    command: [./run.sh]
+    executable: musicN1410
+    environment:
+      EPICS_CAS_SERVER_PORT: '5066'

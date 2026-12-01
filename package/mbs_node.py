@@ -10,6 +10,7 @@ __status__     = "Production"
 ##
 import sys
 import signal
+import shlex
 import subprocess
 import re
 from enum import Enum
@@ -385,49 +386,44 @@ class MBSNode(QtWidgets.QWidget,
 
 
     #===========================================================================
-    def check_screens(self):
-        logger.debug(f"Checking screens for {self.name} node...")
-        # Here you would add the actual logic to check the screens, e.g. by sending a command to the server
-        # For demonstration, we will just show a message box
+    def _manage_screens(self, script):
+        group = node_group({'directory': self.directory, 'node_name': self.name})
+        arguments = ['--group', group] if group else []
+        remote_command = f'~/sfrs-mncl/bin/{script} {shlex.join(arguments)}'
         try:
             result = subprocess.run(
-                f'ssh -o ConnectTimeout=3 ikeshel@{self.node_host} "/home/irakli/sfrs-mncl/bin/check_screens.csh"',
-                shell=True,
-                capture_output=True,
-                text=True,
-                timeout=10
+                ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+                 f'{self.username}@{self.node_host}', remote_command],
+                capture_output=True, text=True, timeout=40,
             )
-            logger.success(f"Check screens output for {self.name}:\n{result.stdout}")
-            if result.stderr:
-                logger.warning(f"Check screens error for {self.name}:\n{result.stderr}")
-        finally:
-            logger.info(f"Check screens process for {self.name} node completed.")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            logger.error(f'Screen operation failed on {self.name}: {error}')
+            return False
+        if result.stdout:
+            logger.info(f'{self.name}:\n{result.stdout.strip()}')
+        if result.returncode:
+            logger.error(f'Screen operation failed on {self.name}: {result.stderr.strip()}')
+            return False
+        if result.stderr:
+            logger.warning(f'{self.name}: {result.stderr.strip()}')
+        logger.success(f'Screen operation completed on {self.name}.')
+        return True
+
+    def check_screens(self):
+        # The remote helper creates all screens and starts each applicable IOC once.
+        return self._manage_screens('check_screens.csh')
 
     #==========================================================================
     def kill_screens(self):
-        logger.debug(f"Killing screens for {self.name} node...")
-        # Here you would add the actual logic to kill the screens, e.g. by sending a command to the server
-        # For demonstration, we will just show a message box
         if QtWidgets.QMessageBox.question(
             self,
             "Kill Screens",
-            f"Are you sure you want to kill the screens on {self.name} node?",
+            f"Stop the IOCs and kill all configured screens on {self.name}?",
             QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
             QtWidgets.QMessageBox.StandardButton.No,
         ) == QtWidgets.QMessageBox.StandardButton.Yes:
-            try:
-                result = subprocess.run(
-                    f'ssh ikeshel@{self.node_host} "/home/irakli/sfrs-mncl/bin/kill_screens.csh"',
-                    shell=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=3 # set a timeout to prevent hanging if the command takes too long
-                )
-                logger.success(f"Kill screens output for {self.name}: {result.stdout}")
-                if result.stderr:
-                    logger.warning(f"Kill screens error for {self.name}: {result.stderr}")
-            finally:
-                logger.info(f"Kill screens process for {self.name} node completed.")
+            return self._manage_screens('kill_screens.csh')
+        return False
 
     #==========================================================================    
     def closeEvent(self, a0):
