@@ -9,3 +9,4 @@ screens:
   com: 'COM - Communication Node'
   ioc_nhv: 'IOC - NHV'
   ioc_phv: 'IOC - PHV'
+  ioc_mbs: 'IOC - MBS'
