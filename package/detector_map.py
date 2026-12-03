@@ -6,9 +6,10 @@ __email__ = 'i.keshelashvili@gsi.de'
 from pathlib import Path
 from xml.dom import minidom
 
-from PyQt6.QtCore import QByteArray, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QByteArray, QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform
 from PyQt6.QtSvgWidgets import QSvgWidget
+from PyQt6.QtWidgets import QToolTip
 
 from node_groups import DETECTOR_GROUPS, node_group
 from node_aliases import node_config_lookup
@@ -26,6 +27,7 @@ class DetectorMapWidget(QSvgWidget):
         self.hovered_id = None
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
 
         with minidom.parseString(Path(filename).read_bytes()) as document:
             targets = []
@@ -75,6 +77,32 @@ class DetectorMapWidget(QSvgWidget):
                 return element_id
         return None
 
+    def _node_tooltip(self, element_id):
+        if not element_id:
+            return ''
+        config = self.node_configs.get(element_id.upper())
+        if config is None:
+            return f'{element_id}\nNo MBS PC assigned'
+        text = f"{config['node_name']}\nMBS PC: {config['host_name']}"
+        if not config.get('active', True):
+            text += '\nStatus: inactive (planned node)'
+        return text
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            # Resolve the current pointer position, including shared-PC detector aliases.
+            element_id = self.element_at(QPointF(event.pos()))
+            text = self._node_tooltip(element_id)
+            if text:
+                bounds = self.element_polygon(element_id).boundingRect().toAlignedRect()
+                QToolTip.showText(event.globalPos(), text, self, bounds)
+                event.accept()
+            else:
+                QToolTip.hideText()
+                event.ignore()
+            return True
+        return super().event(event)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), Qt.GlobalColor.white)
@@ -92,24 +120,21 @@ class DetectorMapWidget(QSvgWidget):
     def mouseMoveEvent(self, event):
         element_id = self.element_at(event.position())
         if element_id != self.hovered_id:
+            QToolTip.hideText()
             self.hovered_id = element_id
             config = self.node_configs.get(element_id.upper()) if element_id else None
             if config is not None and config.get('active', True):
                 self.setCursor(Qt.CursorShape.PointingHandCursor)
-                self.setToolTip(f"Open {config['node_name']} ({config['host_name']})")
-            elif config is not None:
-                self.setCursor(Qt.CursorShape.ForbiddenCursor)
-                self.setToolTip(f"{config['node_name']} ({config['host_name']}): inactive in config/mbs_nodes.yaml")
             elif element_id:
                 self.setCursor(Qt.CursorShape.ForbiddenCursor)
-                self.setToolTip(f'{element_id}: not configured in config/mbs_nodes.yaml')
             else:
                 self.unsetCursor()
-                self.setToolTip('')
+            self.setToolTip(self._node_tooltip(element_id))
             self.update()
         super().mouseMoveEvent(event)
 
     def leaveEvent(self, event):
+        QToolTip.hideText()
         self.hovered_id = None
         self.unsetCursor()
         self.setToolTip('')
@@ -126,5 +151,6 @@ class DetectorMapWidget(QSvgWidget):
         super().mousePressEvent(event)
 
     def resizeEvent(self, event):
+        QToolTip.hideText()
         super().resizeEvent(event)
         self.update()
