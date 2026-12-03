@@ -11,6 +11,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform
 from PyQt6.QtSvgWidgets import QSvgWidget
 
 from node_groups import DETECTOR_GROUPS, node_group
+from node_aliases import node_config_lookup
 
 SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 INKSCAPE_NAMESPACE = 'http://www.inkscape.org/namespaces/inkscape'
@@ -21,7 +22,7 @@ class DetectorMapWidget(QSvgWidget):
 
     def __init__(self, filename, node_configs, parent=None):
         super().__init__(parent)
-        self.node_configs = {node['directory'].upper(): node for node in node_configs}
+        self.node_configs = node_config_lookup(node_configs)
         self.hovered_id = None
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
@@ -80,7 +81,9 @@ class DetectorMapWidget(QSvgWidget):
         bounds = self._svg_transform().mapRect(self.renderer().viewBoxF())
         self.renderer().render(painter, bounds)
         if self.hovered_id is not None:
-            color = QColor('#1976d2') if self.hovered_id.upper() in self.node_configs else QColor('#777777')
+            config = self.node_configs.get(self.hovered_id.upper())
+            active = config is not None and config.get('active', True)
+            color = QColor('#1976d2') if active else QColor('#777777')
             painter.setPen(QPen(color, 1.5))
             color.setAlpha(45)
             painter.setBrush(color)
@@ -91,9 +94,12 @@ class DetectorMapWidget(QSvgWidget):
         if element_id != self.hovered_id:
             self.hovered_id = element_id
             config = self.node_configs.get(element_id.upper()) if element_id else None
-            if config is not None:
+            if config is not None and config.get('active', True):
                 self.setCursor(Qt.CursorShape.PointingHandCursor)
                 self.setToolTip(f"Open {config['node_name']} ({config['host_name']})")
+            elif config is not None:
+                self.setCursor(Qt.CursorShape.ForbiddenCursor)
+                self.setToolTip(f"{config['node_name']} ({config['host_name']}): inactive in config/mbs_nodes.yaml")
             elif element_id:
                 self.setCursor(Qt.CursorShape.ForbiddenCursor)
                 self.setToolTip(f'{element_id}: not configured in config/mbs_nodes.yaml')

@@ -153,7 +153,8 @@ class NodeProcessController(QObject):
 
     @property
     def nodes(self):
-        return [node for node in self.proxies.values() if node.is_running()]
+        return [node for directory, node in self.proxies.items()
+                if self.node_configs[directory].get('active', True) and node.is_running()]
 
     @property
     def open_directories(self):
@@ -200,6 +201,8 @@ class NodeProcessController(QObject):
 
     def open_node(self, config):
         directory = config['directory'].upper()
+        if not config.get('active', True) or not self.node_configs[directory].get('active', True):
+            raise RuntimeError(f"{config['directory']} is inactive in config/mbs_nodes.yaml")
         node = self.proxies[directory]
         request = self._pending.get(directory)
         if request is not None and request.close_sent:

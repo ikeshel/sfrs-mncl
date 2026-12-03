@@ -112,9 +112,10 @@ class MBSNode(QtWidgets.QWidget,
         self.lbl_node_name.setText(self.sfrs_chamber or self.directory)
         self.lbl_node_name.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lbl_node_name.setToolTip(f"Click to open {self.directory} Dashboard ({self.node_host})")
-        self.lbl_node_name.setGeometry(QtCore.QRect(100, 5, 110, 30))
         self.lbl_node_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_node_name.setFont(QFont("Courier", 10, QFont.Weight.Bold))
+        # Shared PCs display several chamber names, so size the link to its text.
+        self.lbl_node_name.setGeometry(QtCore.QRect(100, 5, max(110, self.lbl_node_name.sizeHint().width() + 12), 30))
         self.browser_window = MBSBrowser(url=f"http://{self.node_host}:8899/MBS/localhost/ControlGUI/")
         self.lbl_node_name.mousePressEvent = lambda event: self.show_hide_dashboard()      
 

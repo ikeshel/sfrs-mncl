@@ -99,11 +99,13 @@ class ScreenManager:
                 if name not in self.screens:
                     self.screens.append(name)
         self.iocs = yaml.safe_load((self.root / 'config/screen_iocs.yaml').read_text())['iocs']
+        host = socket.gethostname().split('.')[0].lower()
+        nodes = yaml.safe_load((self.root / 'config/mbs_nodes.yaml').read_text())['nodes']
+        node = next((node for node in nodes
+                     if node['host_name'].split('.')[0].lower() == host), None)
+        self.active = node.get('active', True) if node else True
         if group is None:
-            host = socket.gethostname().split('.')[0].lower()
-            nodes = yaml.safe_load((self.root / 'config/mbs_nodes.yaml').read_text())['nodes']
-            group = next((node_group(node) for node in nodes
-                          if node['host_name'].split('.')[0].lower() == host), None)
+            group = node_group(node) if node else None
         self.group = group
 
     def screen(self, *args, check=True):
@@ -165,6 +167,8 @@ class ScreenManager:
         raise RuntimeError(f'{name}: IOC did not stay running; inspect {log_path}')
 
     def open(self):
+        if not self.active:
+            return ['This node is inactive in config/mbs_nodes.yaml; no screens or IOCs started.']
         errors = []
         for name in screens_for_group(self.screens, self.group):
             try:

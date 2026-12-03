@@ -101,6 +101,58 @@ class NodeManagerTests(unittest.TestCase):
             manager.parse_args(['music', 'unknown'])
         self.assertEqual(error.exception.code, 2)
 
+    def test_cli_alias_reuses_canonical_singleton_endpoint(self):
+        config = next(node for node in self.configs if node['directory'] == 'FMF2_PLSCI')
+        config['aliases'] = ['FMF3_PLSCI', 'FHF1_PLSCI']
+        self.write_config(self.configs)
+        with patch.object(manager, 'QApplication') as application, \
+                patch.object(manager, 'NodeWindowController') as controller, \
+                patch.object(manager, 'NodeInstanceServer') as server, \
+                patch.object(manager.signal, 'signal'):
+            application.return_value.exec.return_value = 0
+            server.return_value.start.return_value = True
+            for name in ['FMF2_PLSCI', 'fmf3_plsci', 'fhf1_plsci']:
+                self.assertEqual(manager.main(['--node', name]), 0)
+                server.assert_called_once_with('FMF2_PLSCI', parent=application.return_value)
+                controller.return_value.open_node.assert_called_once_with(config)
+                server.reset_mock()
+                controller.return_value.open_node.reset_mock()
+            server.return_value.start.return_value = False
+            self.assertEqual(manager.main(['--node', 'FMF3_PLSCI']), 0)
+            controller.return_value.open_node.assert_not_called()
+
+    def test_inactive_group_nodes_are_never_constructed_or_polled(self):
+        planned = dict(directory='FPF4_PLSCI', node_name='FPF4 / FMF1 PlSci',
+                       host_name='planned-pc', aliases=['FMF1_PLSCI'], active=False)
+        self.write_config([*self.configs, planned])
+        with patch.object(manager, 'MBSNode', wraps=mbs_node.MBSNode) as construct:
+            window = self.controller.open_group('PLSCI')
+            self.assertEqual([call.args[0]['directory'] for call in construct.call_args_list], ['FMF2_PLSCI'])
+            self.assertEqual([node.directory for node in window.node_worker.nodes], ['FMF2_PLSCI'])
+            self.assertNotIn('planned-pc', window.list_node_hosts)
+        with patch.object(manager, 'MBSNode') as construct:
+            with self.assertRaisesRegex(RuntimeError, 'inactive'):
+                self.controller.open_node(planned)
+            with self.assertRaisesRegex(RuntimeError, 'inactive'):
+                manager.MbsNodeManager(node_config=planned)
+            construct.assert_not_called()
+
+    def test_cli_inactive_alias_is_rejected_before_ipc_or_node_creation(self):
+        config = next(node for node in self.configs if node['directory'] == 'FMF2_PLSCI')
+        config.update(active=False, aliases=['FMF3_PLSCI'])
+        self.write_config(self.configs)
+        with patch.object(manager, 'QApplication'), \
+                patch.object(manager, 'NodeWindowController') as controller, \
+                patch.object(manager, 'NodeInstanceServer') as server, \
+                patch.object(manager.signal, 'signal'):
+            for name in ['FMF2_PLSCI', 'fmf3_plsci']:
+                error = io.StringIO()
+                with contextlib.redirect_stderr(error):
+                    self.assertEqual(manager.main(['--node', name]), 2)
+                self.assertIn('inactive node FMF2_PLSCI', error.getvalue())
+            server.assert_not_called()
+            controller.return_value.open_node.assert_not_called()
+
     def test_default_buttons_equal_width_and_reuse(self):
         self.controller.open_selection(manager.parse_args([]).groups)
         self.assertEqual(set(self.controller.windows), {'TIMESORTER'})

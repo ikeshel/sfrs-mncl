@@ -102,7 +102,14 @@ class SuperFrsNavigationTests(unittest.TestCase):
     def setUp(self):
         self.fixture = node_tests.NodeManagerTests()
         self.fixture.setUp()
-        configs = yaml.safe_load((ROOT / 'config/mbs_nodes.yaml').read_text())['nodes']
+        configs = [dict(config) for config in self.fixture.configs]
+        for config in configs:
+            if config['directory'] == 'FHF1_SCIFI3':
+                config['host_name'] = 'x86l-253'
+            elif config['directory'] == 'FMF2_PLSCI':
+                config.update(host_name='x86l-132', aliases=['FMF3_PLSCI', 'FHF1_PLSCI'])
+        configs.append(dict(directory='FPF4_PLSCI', node_name='FPF4 / FMF1 PlSci',
+                            host_name='x86l-209', pc_type='intel_x86', aliases=['FMF1_PLSCI']))
         self.fixture.write_config(configs)
         factory = self.fixture.patches.enter_context(patch.object(overview, 'NodeProcessController', autospec=True))
         self.processes = factory.return_value
@@ -143,6 +150,62 @@ class SuperFrsNavigationTests(unittest.TestCase):
                 message.assert_called_once()
                 self.assertIn(directory, message.call_args.args[2])
         self.processes.open_node.assert_not_called()
+
+    def test_shared_pc_aliases_resolve_to_one_canonical_manager_and_menu(self):
+        aliases = {'FMF1_PLSCI': 'FPF4_PLSCI', 'FMF3_PLSCI': 'FMF2_PLSCI',
+                   'FHF1_PLSCI': 'FMF2_PLSCI'}
+        self.assertEqual(self.window.detector_nodes['PLSCI'], ['FMF2_PLSCI', 'FPF4_PLSCI'])
+        windows = {}
+        for alias, canonical in aliases.items():
+            with self.subTest(alias=alias):
+                diagram = self.window.sfrs_svg
+                point = diagram.element_polygon(alias).boundingRect().center().toPoint()
+                QTest.mouseMove(diagram, diagram.rect().topLeft())
+                QTest.mouseMove(diagram, point)
+                self.assertEqual(diagram.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+                self.assertIn(self.window.node_configs[canonical]['host_name'], diagram.toolTip())
+                self.click_detector(alias)
+                self.processes.open_node.assert_called_once_with(self.window.node_configs[canonical])
+                self.assertTrue(self.window.node_actions[canonical].isChecked())
+                self.assertNotIn(alias, self.window.node_actions)
+                self.processes.open_node.reset_mock()
+                window = self.fixture.controller.open_node(self.window.node_lookup[alias])
+                previous = windows.setdefault(canonical, window)
+                self.assertIs(window, previous)
+                self.assertIs(self.fixture.controller.open_node(self.window.node_configs[canonical]), window)
+        self.assertEqual(self.processes.open_directories, {'FMF2_PLSCI', 'FPF4_PLSCI'})
+
+    def test_inactive_aliases_stay_visible_but_cannot_open_planned_pc(self):
+        configs = list(self.window.node_configs.values())
+        planned = self.window.node_configs['FPF4_PLSCI']
+        planned['active'] = False
+        self.fixture.write_config(configs)
+        self.window.close()
+        self.window = overview.SuperFrsManager()
+        self.app.processEvents()
+        action = self.window.node_actions['FPF4_PLSCI']
+        self.assertFalse(action.isEnabled())
+        self.assertIn('inactive', action.text())
+        self.assertIn('x86l-209', action.toolTip())
+        for region in ['FPF4_PLSCI', 'FMF1_PLSCI']:
+            diagram = self.window.sfrs_svg
+            point = diagram.element_polygon(region).boundingRect().center().toPoint()
+            QTest.mouseMove(diagram, diagram.rect().topLeft())
+            QTest.mouseMove(diagram, point)
+            self.assertEqual(diagram.cursor().shape(), Qt.CursorShape.ForbiddenCursor)
+            self.assertIn('inactive', diagram.toolTip())
+            with patch.object(overview.QMessageBox, 'information') as message:
+                self.click_detector(region)
+                self.assertEqual(message.call_args.args[1], 'Node inactive')
+                self.assertIn('x86l-209', message.call_args.args[2])
+        self.processes.open_node.assert_not_called()
+        self.window.detector_menus['PLSCI'].actions()[0].trigger()
+        self.processes.open_node.assert_called_once_with(self.window.node_configs['FMF2_PLSCI'])
+        self.processes.open_directories.add('FPF4_PLSCI')
+        self.window.refresh_node_menus()
+        self.assertFalse(action.isChecked())
+        self.window.set_detector_windows_open('PLSCI', False)
+        self.processes.close_node.assert_any_call(planned)
 
     def test_individual_and_group_windows_have_separate_geometry_and_bulk_scope(self):
         individual = self.fixture.controller.open_node(self.window.node_configs['FHF1_MUSIC'])

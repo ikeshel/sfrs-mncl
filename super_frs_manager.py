@@ -37,6 +37,7 @@ from yaml_manager       import YamlManager
 from detector_map       import DetectorMapWidget
 from node_process       import NodeProcessController
 from node_groups        import DETECTOR_GROUPS, node_group
+from node_aliases       import node_config_lookup
 
 #==============================================================================
 #==============================================================================
@@ -62,8 +63,10 @@ class SuperFrsManager(   QMainWindow,
         logger.debug(f"Loaded MBS nodes configuration from YAML: {self.node_yaml.get_dict()}")
         self.node_configs = {node['directory'].upper(): node
                              for node in self.node_yaml.get_dict()['nodes']}
+        self.node_lookup = node_config_lookup(self.node_configs.values())
         self.node_controller = NodeProcessController(self.node_configs.values())
-        self.list_node_hosts = [node["host_name"] for node in self.node_configs.values()]
+        self.list_node_hosts = [node["host_name"] for node in self.node_configs.values()
+                                if node.get('active', True)]
 
         # yaml manager for mbs screens configuration
         try:
@@ -86,7 +89,7 @@ class SuperFrsManager(   QMainWindow,
         self.node_menu.setTitle('Opened nodes')
         self.timesorter_action = self.menubar.addAction('Time sorter')
         sorter_directory = next((directory for directory, config in self.node_configs.items()
-                                 if node_group(config) == 'TIMESORTER'), None)
+                                 if node_group(config) == 'TIMESORTER' and config.get('active', True)), None)
         self.timesorter_action.setEnabled(sorter_directory is not None)
         if sorter_directory is not None:
             self.timesorter_action.setToolTip('Open the TimeSorter main window')
@@ -156,7 +159,10 @@ class SuperFrsManager(   QMainWindow,
             self.detector_nodes[group] = directories
             menu = self.menubar.addMenu(group)
             self.detector_menus[group] = menu
-            menu.addAction('Open all nodes').triggered.connect(
+            open_all = menu.addAction('Open all nodes')
+            open_all.setEnabled(any(self.node_configs[directory].get('active', True)
+                                    for directory in directories))
+            open_all.triggered.connect(
                 lambda checked=False, group=group: self.set_detector_windows_open(group, True)
             )
             menu.addAction('Close all nodes').triggered.connect(
@@ -165,9 +171,14 @@ class SuperFrsManager(   QMainWindow,
             menu.addSeparator()
             for directory in directories:
                 config = self.node_configs[directory]
-                action = menu.addAction(config['node_name'])
+                active = config.get('active', True)
+                action = menu.addAction(config['node_name'] + ('' if active else ' (inactive)'))
                 action.setCheckable(True)
-                action.setToolTip(f"Open or close {config['node_name']} manager ({config['host_name']})")
+                action.setEnabled(active)
+                if active:
+                    action.setToolTip(f"Open or close {config['node_name']} manager ({config['host_name']})")
+                else:
+                    action.setToolTip(f"{config['node_name']} ({config['host_name']}) is inactive in config/mbs_nodes.yaml")
                 action.triggered.connect(
                     lambda checked, directory=directory: self.set_node_window_open(directory, checked)
                 )
@@ -179,7 +190,7 @@ class SuperFrsManager(   QMainWindow,
         opened = self.node_controller.open_directories
         for directory, action in self.node_actions.items():
             # Programmatic checks do not trigger the open/close QAction signal.
-            action.setChecked(directory in opened)
+            action.setChecked(self.node_configs[directory].get('active', True) and directory in opened)
 
     def set_node_window_open(self, directory, opened):
         if opened:
@@ -190,15 +201,24 @@ class SuperFrsManager(   QMainWindow,
 
     def set_detector_windows_open(self, group, opened):
         for directory in self.detector_nodes[group]:
+            if opened and not self.node_configs[directory].get('active', True):
+                continue
             self.set_node_window_open(directory, opened)
 
     def open_node(self, element_id):
-        config = self.node_configs.get(element_id.upper())
+        config = self.node_lookup.get(element_id.upper())
         if config is None:
             QMessageBox.information(
                 self, 'Node not configured',
                 f'{element_id} has no node entry in config/mbs_nodes.yaml.\n'
                 'Add its directory and host_name to enable this detector.'
+            )
+            return
+        if not config.get('active', True):
+            QMessageBox.information(
+                self, 'Node inactive',
+                f"{config['node_name']} ({config['host_name']}) is inactive in config/mbs_nodes.yaml.\n"
+                'This planned node cannot be opened until it is activated.'
             )
             return
         try:

@@ -60,6 +60,24 @@ Legacy shell helpers still use `config/list_of_nodes.conf`; screen helpers use
 Some scripts contain site-specific usernames, hostnames, and paths that must be
 adapted to your installation.
 
+The node distribution follows `Detector Node MBS PC assignment.xlsx`, sheet
+`Main`, updated on 2026-12-03: 14 SCIFI nodes, 2 MUSIC nodes, and 3 PLSCI PCs.
+TimeSorter keeps its existing assignment. Only `x86l-132` is currently available
+for PLSCI; the planned `x86l-208` and `x86l-209` entries have `active: false`.
+The workbook's alternative `x86l-212` has not replaced `x86l-132` yet. Inactive
+nodes are excluded from group startup and console opening, and cannot start
+IOCs through the remote screen helper. Enable their YAML entries when commissioned.
+FPF4/FMF1 share the planned `x86l-209` node; FMF2/FMF3/FHF1 share the current
+`x86l-132` node. Their additional detector names are listed as
+`aliases` in `mbs_nodes.yaml`: clicking any of those regions opens the same
+manager, and `--node` accepts the aliases too. Each PC appears once in menus
+and bulk operations. Restart open managers after changing node assignments.
+
+The desktop console shortcuts and `bin/start_konsoles.sh` select nodes from
+YAML using `--nodes all`, so they follow future distribution updates as well.
+`--screens all` selects every configured screen, with MUSIC-only IOC filtering
+applied when opening consoles.
+
 Run applications from the repository root so relative configuration and image
 paths resolve correctly:
 

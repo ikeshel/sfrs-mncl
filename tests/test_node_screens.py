@@ -20,6 +20,24 @@ from screen_config import screens_for_node
 
 
 class ScreenSelectionTests(unittest.TestCase):
+    def test_inactive_host_is_blocked_even_with_an_explicit_group(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'config').mkdir()
+            for name in ('list_of_screens.conf', 'screen_iocs.yaml'):
+                shutil.copy(node_screens.ROOT / 'config' / name, root / 'config')
+            (root / 'config/mbs_nodes.yaml').write_text(yaml.safe_dump({'nodes': [{
+                'host_name': 'planned-pc', 'directory': 'FPF2_PLSCI', 'active': False,
+            }]}))
+            with patch.object(node_screens.socket, 'gethostname', return_value='planned-pc.example'):
+                for group in (None, 'PLSCI'):
+                    with self.subTest(group=group):
+                        manager = node_screens.ScreenManager(root, group)
+                        with patch.object(manager, 'screen') as screen, patch.object(manager, 'start_ioc') as start:
+                            self.assertIn('inactive', manager.open()[0])
+                            screen.assert_not_called()
+                            start.assert_not_called()
+
     def test_timesorter_music_svg_does_not_enable_hv_screens(self):
         node = {'directory': 'TimeSorter', 'node_name': 'Time Sorter', 'pc_type': 'intel_music'}
         self.assertEqual(screens_for_node(
@@ -126,6 +144,7 @@ class ScreenLifecycleTests(unittest.TestCase):
         self.assertEqual(self.manager.open(), [])
         self.assertEqual(len(self.running_iocs()), 1)
         self.assertIn('ioc_nhv', self.manager.sessions())
+        self.manager.active = False  # Disabling startup must still allow explicit cleanup.
         self.assertEqual(self.manager.stop(), [])
         self.assertEqual(self.manager.sessions(), {})
 

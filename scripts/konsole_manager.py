@@ -164,8 +164,8 @@ def move_window(window, rect):
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--nodes', required=True, help='Comma-separated hostnames from mbs_nodes.yaml')
-    parser.add_argument('--screens', required=True, help='Comma-separated screen names')
+    parser.add_argument('--nodes', required=True, help='Comma-separated hostnames from mbs_nodes.yaml, or all')
+    parser.add_argument('--screens', required=True, help='Comma-separated screen names, or all')
     actions = parser.add_mutually_exclusive_group(required=True)
     for name, short in [('open', '-o'), ('check', '-c'), ('close', '-x'), ('toggle', '-t')]:
         actions.add_argument(f'--{name}', short, action='store_true')
@@ -177,6 +177,11 @@ def main(argv=None):
         return 1
     selected_nodes = list(dict.fromkeys(value.strip() for value in args.nodes.split(',') if value.strip()))
     selected_screens = list(dict.fromkeys(value.strip() for value in args.screens.split(',') if value.strip()))
+    if args.nodes.strip().lower() == 'all':
+        selected_nodes = [host for host, node in nodes.items()
+                          if node.get('active', True) or args.close or args.check]
+    if args.screens.strip().lower() == 'all':
+        selected_screens = list(screens)
     if not selected_nodes or not selected_screens:
         parser.error('Select at least one node and one screen')
     unknown_nodes = set(selected_nodes) - nodes.keys()
@@ -185,11 +190,15 @@ def main(argv=None):
         parser.error(f"Nodes not configured in mbs_nodes.yaml: {', '.join(sorted(unknown_nodes))}")
     if unknown_screens:
         parser.error(f"Unknown screens: {', '.join(sorted(unknown_screens))}")
+    inactive = [host for host in selected_nodes if not nodes[host].get('active', True)]
+    if args.open and inactive:
+        parser.error(f"Nodes are inactive in mbs_nodes.yaml: {', '.join(inactive)}")
 
     positions = {}
     if args.open or args.toggle:
         try:
-            positions = console_positions(nodes, screens, get_monitor_workareas())
+            active_nodes = {host: node for host, node in nodes.items() if node.get('active', True)}
+            positions = console_positions(active_nodes, screens, get_monitor_workareas())
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
             logger.warning('Automatic console positioning unavailable: %s', error)
     failed = False
@@ -205,6 +214,8 @@ def main(argv=None):
                 elif args.close or (args.toggle and window):
                     if window:
                         run(['wmctrl', '-i', '-c', window])
+                elif not node.get('active', True):
+                    raise RuntimeError('Node is inactive in mbs_nodes.yaml; no console opened')
                 elif screen not in applicable:
                     logger.info('Skipping %s: this IOC screen is only used on MUSIC nodes', title)
                 else:

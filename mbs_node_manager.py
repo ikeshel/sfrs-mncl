@@ -27,6 +27,7 @@ from win_pos_manager import WindowPositionManager
 from menu_bar import MenuBarManager
 from mbs_node import MBSNode
 from node_groups import DETECTOR_GROUPS, NODE_GROUPS, node_group
+from node_aliases import node_config_lookup
 from yaml_manager import YamlManager
 from window_aspect import set_x11_aspect_ratio
 from node_process import NODE_COMMANDS, NodeInstanceServer
@@ -74,6 +75,8 @@ class NodeWindowController:
         return self._show_window(window)
 
     def open_node(self, node_config):
+        if not node_config.get('active', True):
+            raise RuntimeError(f"{node_config['directory']} is inactive in config/mbs_nodes.yaml")
         key = f"NODE:{node_config['directory'].upper()}"
         window = self.windows.get(key)
         if window is None:
@@ -106,6 +109,8 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
 
     def __init__(self, group="TIMESORTER", controller=None, node_config=None):
         super().__init__()
+        if node_config is not None and not node_config.get('active', True):
+            raise RuntimeError(f"{node_config['directory']} is inactive in config/mbs_nodes.yaml")
         self.group = node_group(node_config) if node_config is not None else group.upper()
         if self.group not in NODE_GROUPS:
             raise ValueError(f"Unknown node group: {group}")
@@ -133,6 +138,9 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
         node_configs = [node_config] if node_config is not None else []
         if node_config is None:
             for config in self.node_yaml.get_dict()["nodes"]:
+                # Planned nodes must never reach MBSNode's SSH calls or polling worker.
+                if not config.get('active', True):
+                    continue
                 family = node_group(config)
                 if family is None:
                     logger.warning(f"Unrecognized node group: {config['node_name']}")
@@ -172,7 +180,7 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
             self.build_node_menu(node)
 
         if not self.nodes:
-            self.layout.addWidget(QLabel(f"No {label} nodes available."))
+            self.layout.addWidget(QLabel(f"No active {label} nodes available."))
             if self.node_menu is not None:
                 self.node_menu.setEnabled(False)
 
@@ -316,7 +324,7 @@ def parse_args(argv=None):
         help="windows to open, e.g. MUSIC PLSCI (default: TIMESORTER); ALL opens all four windows",
     )
     parser.add_argument('--node', metavar='DIRECTORY', type=str.upper,
-                        help='open one independent node manager, e.g. --node FHF1_SCIFI3')
+                        help='open one independent node manager by directory or alias, e.g. --node FHF1_SCIFI3')
     args = parser.parse_args(argv)
     if args.node:
         if isinstance(args.groups, list):
@@ -341,11 +349,16 @@ def main(argv=None):
     app.aboutToQuit.connect(controller.close_all)
     if args.node:
         configs = YamlManager('config/mbs_nodes.yaml').get_dict()['nodes']
-        config = next((node for node in configs if node['directory'].upper() == args.node), None)
+        config = node_config_lookup(configs).get(args.node)
         if config is None:
-            sys.stderr.write(f'No node with directory {args.node} in config/mbs_nodes.yaml.\n')
+            sys.stderr.write(f'No node with directory or alias {args.node} in config/mbs_nodes.yaml.\n')
             return 2
-        endpoint = NodeInstanceServer(args.node, parent=app)
+        if not config.get('active', True):
+            sys.stderr.write(f"{args.node} resolves to inactive node {config['directory']} "
+                             f"({config['host_name']}) in config/mbs_nodes.yaml.\n")
+            return 2
+        # All detector names sharing a PC must use the same singleton endpoint.
+        endpoint = NodeInstanceServer(config['directory'], parent=app)
         try:
             if not endpoint.start():
                 return 0

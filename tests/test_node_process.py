@@ -84,6 +84,23 @@ class NodeProcessTests(unittest.TestCase):
             process.setWorkingDirectory.assert_called_once_with(str(self.project))
             self.assertEqual(process.setArguments.call_args.args[0][-2:], ['--node', 'FHF1_SCIFI3'])
 
+    def test_inactive_nodes_cannot_launch_or_receive_bulk_commands_but_can_close(self):
+        active = dict(directory='FMF2_PLSCI', node_name='FMF2 PlSci', host_name='offline-active')
+        planned = dict(directory='FPF4_PLSCI', node_name='FPF4 PlSci', host_name='offline-planned', active=False)
+        controller = NodeProcessController([active, planned], self.project)
+        with patch.object(NodeProcessProxy, 'is_running', return_value=True) as running, \
+                patch('node_process.send_node_command', return_value=True) as send, \
+                patch('node_process.QProcess') as launch:
+            self.assertEqual([node.directory for node in controller.nodes], ['FMF2_PLSCI'])
+            running.assert_called_once()
+            with self.assertRaisesRegex(RuntimeError, 'inactive'):
+                controller.open_node(planned)
+            launch.assert_not_called()
+            send.assert_not_called()
+            self.assertTrue(controller.close_node(planned))
+            self.assertEqual(send.call_args.args[1], 'close')
+        controller._pending_timer.stop()
+
     def test_close_during_startup_is_retried_without_relaunching(self):
         config = dict(directory='FHF1_SCIFI3', node_name='FHF1 SciFi3', host_name='offline-node')
         controller = NodeProcessController([config], self.project)

@@ -15,7 +15,9 @@ from scripts import konsole_manager as consoles
 class ConsoleConfigurationTests(unittest.TestCase):
     def test_scifi_hosts_come_from_gui_yaml_not_incomplete_legacy_list(self):
         nodes, screens = consoles.load_config()
-        for host in ['x86l-207', 'x86l-210', 'x86l-232', 'x86l-237', 'x86l-240', 'x86l-245', 'x86l-253']:
+        for host in ['x86l-234', 'x86l-232', 'x86l-237', 'x86l-240', 'x86l-241',
+                     'x86l-245', 'x86l-246', 'x86l-247', 'x86l-248', 'x86l-249',
+                     'x86l-250', 'x86l-251', 'x86l-252', 'x86l-253']:
             self.assertIn(host, nodes)
         self.assertIn('ioc_mbs', screens)
         with contextlib.chdir('/tmp'):
@@ -63,6 +65,7 @@ class ConsoleCommandTests(unittest.TestCase):
         self.nodes = {
             'x86l-260': {'directory': 'FMF1_MUSIC'},
             'x86l-207': {'directory': 'FPF2_SCIFI1'},
+            'x86l-208': {'directory': 'FPF2_PLSCI', 'active': False},
         }
         self.screens = ['mbs', 'web', 'com', 'ioc_mbs', 'ioc_nhv', 'ioc_phv']
         self.patches = contextlib.ExitStack()
@@ -88,6 +91,30 @@ class ConsoleCommandTests(unittest.TestCase):
         result = consoles.main(['--nodes', 'x86l-260', '--screens', 'ioc_mbs,ioc_nhv,ioc_phv', '--open'])
         self.assertEqual(result, 0)
         self.assertEqual([call.args[2] for call in self.open.call_args_list], ['ioc_mbs', 'ioc_nhv', 'ioc_phv'])
+
+    def test_all_uses_current_yaml_nodes_and_each_nodes_applicable_screens(self):
+        self.assertEqual(consoles.main(['--nodes', 'all', '--screens', 'all', '--open']), 0)
+        opened = {(call.args[1], call.args[2]) for call in self.open.call_args_list}
+        expected = {('ikeshel@x86l-260', screen) for screen in self.screens}
+        expected.update(('ikeshel@x86l-207', screen) for screen in ['mbs', 'web', 'com', 'ioc_mbs'])
+        self.assertEqual(opened, expected)
+
+    def test_explicit_inactive_open_fails_before_desktop_queries(self):
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as result:
+            consoles.main(['--nodes', 'x86l-208', '--screens', 'mbs', '--open'])
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn('Nodes are inactive', error.getvalue())
+        self.geometry.assert_not_called()
+        self.find.assert_not_called()
+        self.open.assert_not_called()
+
+    def test_inactive_toggle_only_closes_existing_windows(self):
+        self.assertEqual(consoles.main(['--nodes', 'x86l-208', '--screens', 'mbs', '--toggle']), 1)
+        self.open.assert_not_called()
+        self.find.return_value = '0x456'
+        self.assertEqual(consoles.main(['--nodes', 'x86l-208', '--screens', 'mbs', '--toggle']), 0)
+        self.run.assert_called_once_with(['wmctrl', '-i', '-c', '0x456'])
 
     def test_close_cleans_old_hv_console_without_geometry_query(self):
         self.find.return_value = '0x456'
