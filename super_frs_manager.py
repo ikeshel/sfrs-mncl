@@ -122,7 +122,7 @@ class SuperFrsManager(   QMainWindow,
         self.toolbar.addAction(self.btn_show_dashboards)
 
         self.sfrs_svg = DetectorMapWidget('images/SuperFRS.svg', self.node_configs.values(), self)
-        self.sfrs_svg.node_clicked.connect(self.open_node)
+        self.sfrs_svg.node_clicked.connect(self.toggle_node)
         self.layout.addWidget(self.sfrs_svg)
 
         ## -------------------------------------------------------------------------------------------
@@ -204,6 +204,13 @@ class SuperFrsManager(   QMainWindow,
             if opened and not self.node_configs[directory].get('active', True):
                 continue
             self.set_node_window_open(directory, opened)
+
+    def toggle_node(self, element_id):
+        config = self.node_lookup.get(element_id.upper())
+        if config is None:
+            return self.open_node(element_id)
+        directory = config['directory'].upper()
+        self.set_node_window_open(directory, directory not in self.node_controller.open_directories)
 
     def open_node(self, element_id):
         config = self.node_lookup.get(element_id.upper())

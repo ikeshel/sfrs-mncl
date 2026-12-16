@@ -143,6 +143,17 @@ class SuperFrsNavigationTests(unittest.TestCase):
         self.fixture.start_mbs.assert_not_called()
         self.fixture.start_web.assert_not_called()
 
+    def test_click_again_closes_then_reopens_only_that_node(self):
+        directory = 'FHF1_SCIFI3'
+        self.click_detector('FMF2_PLSCI')
+        self.click_detector(directory)
+        self.click_detector(directory)
+        self.processes.close_node.assert_called_once_with(self.window.node_configs[directory])
+        self.assertFalse(self.window.node_actions[directory].isChecked())
+        self.assertEqual(self.processes.open_directories, {'FMF2_PLSCI'})
+        self.click_detector(directory)
+        self.assertTrue(self.window.node_actions[directory].isChecked())
+
     def test_missing_configuration_never_opens_a_different_node(self):
         for directory in ('FMF3_SCIFI2', 'FPF2_PLSCI'):
             with patch.object(overview.QMessageBox, 'information') as message:
@@ -164,6 +175,10 @@ class SuperFrsNavigationTests(unittest.TestCase):
                 QTest.mouseMove(diagram, point)
                 self.assertEqual(diagram.cursor().shape(), Qt.CursorShape.PointingHandCursor)
                 self.assertIn(self.window.node_configs[canonical]['host_name'], diagram.toolTip())
+                if canonical in windows:
+                    self.click_detector(alias)
+                    self.processes.close_node.assert_called_once_with(self.window.node_configs[canonical])
+                    self.assertFalse(self.window.node_actions[canonical].isChecked())
                 self.click_detector(alias)
                 self.processes.open_node.assert_called_once_with(self.window.node_configs[canonical])
                 self.assertTrue(self.window.node_actions[canonical].isChecked())

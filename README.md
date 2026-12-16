@@ -70,7 +70,7 @@ nodes are excluded from group startup and console opening, and cannot start
 IOCs through the remote screen helper. Enable their YAML entries when commissioned.
 FPF4/FMF1 share the planned `x86l-209` node; FMF2/FMF3/FHF1 share the current
 `x86l-132` node. Their additional detector names are listed as
-`aliases` in `mbs_nodes.yaml`: clicking any of those regions opens the same
+`aliases` in `mbs_nodes.yaml`. Clicking any of those regions toggles the same
 manager, and `--node` accepts the aliases too. Each PC appears once in menus
 and bulk operations. Restart open managers after changing node assignments.
 
@@ -131,16 +131,16 @@ Closing one window leaves the others open; it can be reopened from
 TimeSorter. Opening a window does not automatically start acquisition processes.
 
 Run `python super_frs_manager.py` for the clickable SuperFRS diagram. Clicking a
-named detector rectangle opens a manager for that node only; clicking again raises
-its existing window. SVG object IDs match the `directory` fields in
+named detector rectangle opens that node's manager. Clicking again closes the
+manager and its dashboard. SVG object IDs match the `directory` fields in
 `config/mbs_nodes.yaml`; Inkscape labels are also supported when the object has a
 generated ID such as `rect1-6`, including the PLSCI regions. Hovering a detector link
 shows a popup with the node name and its MBS PC hostname; planned nodes are marked inactive.
 Shared detector links show the same PC assignment. Objects without
 a matching configuration report that they are not configured. Each individual
 node window saves its own geometry and runs in a separate process. Closing the
-overview leaves all node managers and their dashboards open. Reopening the overview
-and clicking a detector brings its existing manager forward. The **Opened nodes**
+overview leaves all node managers and their dashboards open. After reopening the
+overview, clicking a detector with a running manager closes it. The **Opened nodes**
 menu controls running individual node managers for this repository and desktop session.
 Each node manager has separate log files under `logs/`.
 The **Time sorter** action in the overview's top menu bar opens its independent
