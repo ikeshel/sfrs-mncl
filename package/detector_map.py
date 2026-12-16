@@ -16,6 +16,7 @@ from node_aliases import node_config_lookup
 
 SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 INKSCAPE_NAMESPACE = 'http://www.inkscape.org/namespaces/inkscape'
+STATUS_BORDER_WIDTH = 2
 STATUS_COLORS = {'healthy': '#148449', 'unavailable': '#db8500', 'offline': '#ce303b',
                  'inactive': '#757d89', 'checking': '#2573c6'}
 STATUS_LABELS = {'healthy': 'IOC healthy', 'unavailable': 'IOC unavailable',
@@ -142,7 +143,8 @@ class DetectorMapWidget(QSvgWidget):
             config = self.node_configs.get(self.hovered_id.upper())
             active = config is not None and config.get('active', True)
             color = QColor('#1976d2') if active else QColor('#777777')
-            painter.setPen(QPen(color, 1.5))
+            # Hover shades the interior without changing the status border.
+            painter.setPen(Qt.PenStyle.NoPen)
             color.setAlpha(45)
             painter.setBrush(color)
             painter.drawPolygon(self.element_polygon(self.hovered_id))
@@ -155,9 +157,8 @@ class DetectorMapWidget(QSvgWidget):
                 continue
             state, _ = self._status(config)
             if state:
-                # The hit polygon is already in widget coordinates, so the frame
-                # stays three pixels wide at every map size and follows rotations.
-                pen = QPen(QColor(STATUS_COLORS[state]), 3)
+                # Widget coordinates keep the border width constant as the map scales.
+                pen = QPen(QColor(STATUS_COLORS[state]), STATUS_BORDER_WIDTH)
                 pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
                 painter.setPen(pen)
                 painter.drawPolygon(self.element_polygon(element_id))

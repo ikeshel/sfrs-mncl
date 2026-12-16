@@ -22,7 +22,7 @@ def _find_caget():
     return next((p for p in candidates if p.is_file() and os.access(p, os.X_OK)), None)
 
 
-def probe_uptime(host: str) -> tuple[Optional[bool], str]:
+def probe_uptime(host: str, *, music=False) -> tuple[Optional[bool], str]:
     """Return True for valid uptime, False for a failed read, None for a missing tool."""
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', host):
         return False, 'Invalid MBSPC hostname'
@@ -30,7 +30,10 @@ def probe_uptime(host: str) -> tuple[Optional[bool], str]:
     if caget is None:
         return None, 'EPICS caget was not found on this computer'
     pv = f"SFRS:{host.split('.')[0].upper()}:MBSPC:UPTIME"
-    env = dict(os.environ, EPICS_CA_AUTO_ADDR_LIST='NO', EPICS_CA_ADDR_LIST=f'{host}:5064', LC_ALL='C')
+    # Older MUSIC deployments have MBSPC on 5068 and NHV on 5064.
+    # A single targeted PV search works on both sides of the port migration.
+    addresses = f'{host}:5064 {host}:5068' if music else f'{host}:5064'
+    env = dict(os.environ, EPICS_CA_AUTO_ADDR_LIST='NO', EPICS_CA_ADDR_LIST=addresses, LC_ALL='C')
     env.pop('EPICS_CA_NAME_SERVERS', None)
     # Desktop launchers may lack the shell paths for caRepeater and the EPICS libraries.
     if caget.parent.parent.name == 'bin':

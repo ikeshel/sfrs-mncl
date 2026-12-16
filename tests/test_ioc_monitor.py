@@ -43,7 +43,7 @@ class NodeCheckTests(unittest.TestCase):
         self.assertIn('--host pc1', command[-1])
         self.assertNotIn('--recover', command[-1])
         self.assertIn('BatchMode=yes', command)
-        self.probe.assert_called_once_with('pc1.domain')
+        self.probe.assert_called_once_with('pc1.domain', music=False)
         self.recovery.set()
         self.report.update(started=['ioc_mbs'], services={'ioc_mbs': 'activating'})
         state, detail = self.check()
@@ -88,7 +88,7 @@ class MonitorTests(unittest.TestCase):
         monitor.busy_changed.connect(busy.append)
         worker_ids = []
 
-        def fake_probe(host, recovery):
+        def fake_probe(host, recovery, music):
             worker_ids.append(threading.get_ident())
             return 'healthy', 'OK'
 
@@ -98,7 +98,7 @@ class MonitorTests(unittest.TestCase):
             deadline = time.monotonic() + 2
             while not updates and time.monotonic() < deadline:
                 QTest.qWait(20)
-            probe.assert_called_once_with('pc1', monitor.recovery)
+            probe.assert_called_once_with('pc1', monitor.recovery, False)
             self.assertNotIn(threading.get_ident(), worker_ids)
             self.assertEqual(updates, [('pc1', 'healthy', 'OK')])
             self.assertEqual(busy, [True, False])

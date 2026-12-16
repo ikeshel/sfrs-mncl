@@ -41,6 +41,15 @@ class UptimeTests(unittest.TestCase):
         self.assertEqual(os.environ['EPICS_CA_ADDR_LIST'], 'other')
         self.assertEqual(os.environ['EPICS_CA_NAME_SERVERS'], 'gateway')
 
+    def test_music_searches_both_mbspc_ports_in_one_request(self):
+        pv = 'SFRS:X86L-260:MBSPC:UPTIME'
+        self.run.return_value.stdout = self.sample.replace(self.pv, pv)
+        self.assertTrue(probe_uptime('x86l-260', music=True)[0])
+        self.run.assert_called_once()
+        args, kwargs = self.run.call_args
+        self.assertEqual(args[0][-1], pv)
+        self.assertEqual(kwargs['env']['EPICS_CA_ADDR_LIST'], 'x86l-260:5064 x86l-260:5068')
+
     def test_desktop_launcher_fallbacks(self):
         self.caget.unlink()
         self.assertIsNone(probe_uptime('x86l-235')[0])

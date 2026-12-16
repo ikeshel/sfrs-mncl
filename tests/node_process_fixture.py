@@ -21,8 +21,7 @@ from konsole_status import KonsoleWindowMonitor
 logger.remove()
 MnclLogger.setup_logger = lambda self: None
 KonsoleWindowMonitor.start = lambda self: None
-mbs_node.MBSNode.check_ssh = lambda self: True
-mbs_node.MBSNode.read_node_murx_config = lambda self: None
+mbs_node.NodeStatusProbe.start = lambda self: None
 
 
 class OfflineBrowser(QWidget):

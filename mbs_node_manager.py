@@ -11,14 +11,13 @@ import argparse
 import os
 import signal
 import sys
-from threading import Event
 
 from loguru import logger
 from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
     QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
-from PyQt6.QtCore import Qt, QThreadPool, QTimer, QObject, QRunnable, pyqtSlot, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer
 
 sys.path.append('package')
 
@@ -31,32 +30,6 @@ from node_aliases import node_config_lookup
 from yaml_manager import YamlManager
 from window_aspect import set_x11_aspect_ratio
 from node_process import NODE_COMMANDS, NodeInstanceServer
-
-
-class NodeWorkerSignals(QObject):
-    data = pyqtSignal(dict)
-
-
-class NodeWorker(QRunnable):
-    """Poll only the nodes owned by one window, with interruptible pauses."""
-
-    def __init__(self, nodes):
-        super().__init__()
-        self.nodes = list(nodes)
-        self.signals = NodeWorkerSignals()
-        self.stopped = Event()
-
-    def run(self):
-        while not self.stopped.wait(1):
-            data = {}
-            for node in self.nodes:
-                if self.stopped.is_set():
-                    return
-                data[f"alive_{node.name}"] = node.check_ssh()
-            self.signals.data.emit(data)
-
-    def stop(self):
-        self.stopped.set()
 
 
 class NodeWindowController:
@@ -138,7 +111,7 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
         node_configs = [node_config] if node_config is not None else []
         if node_config is None:
             for config in self.node_yaml.get_dict()["nodes"]:
-                # Planned nodes must never reach MBSNode's SSH calls or polling worker.
+                # Planned nodes must never start SSH checks.
                 if not config.get('active', True):
                     continue
                 family = node_group(config)
@@ -226,11 +199,6 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
         self._aspect_timer.setSingleShot(True)
         self._aspect_timer.timeout.connect(self._constrain_window_size)
 
-        self.threadpool = QThreadPool(self)
-        self.node_worker = NodeWorker(self.nodes)
-        self.node_worker.signals.data.connect(self.data_received)
-        if self.nodes:
-            self.threadpool.start(self.node_worker)
         self.controller.windows[self.window_key] = self
 
     def resizeEvent(self, event):
@@ -283,16 +251,6 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
         finally:
             self._adjusting_aspect = False
 
-    @pyqtSlot(dict)
-    def data_received(self, data):
-        if self.closed:
-            return
-        self.ping_toggling = not getattr(self, "ping_toggling", False)
-        for node in self.nodes:
-            key = f"alive_{node.name}"
-            if key in data:
-                node.set_connection_status(bool(data[key]), bright=self.ping_toggling)
-
     def open_external_browsers(self):
         for node in self.nodes:
             node.open_external_browser()
@@ -307,11 +265,8 @@ class MbsNodeManager(QMainWindow, MnclLogger, WindowPositionManager, MenuBarMana
             self.closed = True
             self.stop_konsole_monitor()
             self.save_window_data()
-            self.node_worker.stop()
-            self.threadpool.waitForDone()
             for node in self.nodes:
                 node.close()
-                node.browser_window.deleteLater()
             self.controller.windows.pop(self.window_key, None)
         event.accept()
 

@@ -10,6 +10,7 @@ from loguru import logger
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from epics_health import probe_uptime
+from node_groups import node_group
 
 
 def _remote_status(host, recover):
@@ -46,12 +47,12 @@ def _remote_status(host, recover):
     return report, '', True
 
 
-def check_node(host, recovery):
+def check_node(host, recovery, music=False):
     """EPICS confirms the monitoring IOC. SSH reports service state and boot recovery."""
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', host):
         return 'unavailable', 'Invalid MBS PC hostname'
     report, error, answered = _remote_status(host, recovery.is_set())
-    healthy, uptime = probe_uptime(host)
+    healthy, uptime = probe_uptime(host, music=music)
     notes = [' '.join(uptime.split())[:200]]
     if error:
         notes.append(error)
@@ -78,7 +79,7 @@ class IocMonitor(QObject):
 
     def __init__(self, configs, parent=None):
         super().__init__(parent)
-        self.hosts = list(dict.fromkeys(c['host_name'].lower() for c in configs if c.get('active', True)))
+        self.hosts = {c['host_name'].lower(): node_group(c) for c in configs if c.get('active', True)}
         self.recovery = Event()
         self.pool = ThreadPoolExecutor(max_workers=5, thread_name_prefix='ioc')
         self.pending = {}
@@ -105,7 +106,8 @@ class IocMonitor(QObject):
             return
         self.timer.stop()
         self.busy_changed.emit(True)
-        self.pending = {self.pool.submit(check_node, host, self.recovery): host for host in self.hosts}
+        self.pending = {self.pool.submit(check_node, host, self.recovery, group == 'MUSIC'): host
+                        for host, group in self.hosts.items()}
         self.results.start()
 
     def _collect(self):

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import yaml
-from PyQt6.QtCore import QCoreApplication, QEvent, QRectF, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QProcess, QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
@@ -69,8 +70,10 @@ class NodeManagerTests(unittest.TestCase):
         self.patches.enter_context(patch('menu_bar.KonsoleWindowMonitor.start'))
         self.patches.enter_context(patch.object(manager.MnclLogger, 'setup_logger'))
         self.patches.enter_context(patch.object(mbs_node, 'MBSBrowser', OfflineBrowser))
-        self.patches.enter_context(patch.object(mbs_node.MBSNode, 'check_ssh', return_value=True))
-        self.patches.enter_context(patch.object(mbs_node.MBSNode, 'read_node_murx_config'))
+        self.ssh = self.workdir / 'fake-ssh'
+        self.ssh.write_text('#!/bin/sh\nexit 0\n')
+        self.ssh.chmod(0o700)
+        self.patches.enter_context(patch.object(mbs_node.NodeStatusProbe, 'ssh_program', str(self.ssh)))
         self.start_mbs = self.patches.enter_context(patch.object(mbs_node.MBSNode, 'start_mbs'))
         self.start_web = self.patches.enter_context(patch.object(mbs_node.MBSNode, 'start_webmbs'))
         self.controller = manager.NodeWindowController()
@@ -86,6 +89,13 @@ class NodeManagerTests(unittest.TestCase):
 
     def write_config(self, nodes):
         (self.workdir / 'config/mbs_nodes.yaml').write_text(yaml.safe_dump({'nodes': nodes}))
+
+    def wait_until(self, predicate, timeout=2):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            if time.monotonic() >= deadline:
+                self.fail('Timed out waiting for a node status change')
+            QTest.qWait(10)
 
     def test_cli_selection(self):
         self.assertEqual(manager.parse_args([]).groups, ['TIMESORTER'])
@@ -128,7 +138,7 @@ class NodeManagerTests(unittest.TestCase):
         with patch.object(manager, 'MBSNode', wraps=mbs_node.MBSNode) as construct:
             window = self.controller.open_group('PLSCI')
             self.assertEqual([call.args[0]['directory'] for call in construct.call_args_list], ['FMF2_PLSCI'])
-            self.assertEqual([node.directory for node in window.node_worker.nodes], ['FMF2_PLSCI'])
+            self.assertEqual([node.directory for node in window.nodes if node.probe.running], ['FMF2_PLSCI'])
             self.assertNotIn('planned-pc', window.list_node_hosts)
         with patch.object(manager, 'MBSNode') as construct:
             with self.assertRaisesRegex(RuntimeError, 'inactive'):
@@ -176,7 +186,7 @@ class NodeManagerTests(unittest.TestCase):
         for group, count in expected.items():
             window = self.controller.windows[group]
             self.assertEqual(len(window.nodes), count)
-            self.assertEqual(window.node_worker.nodes, window.nodes)
+            self.assertTrue(all(n.probe.running and n.probe.parent() is n for n in window.nodes))
             self.assertTrue(all(node_group({'directory': n.directory}) == group for n in window.nodes))
         filenames = {w.yaml_filename for w in self.controller.windows.values()}
         self.assertEqual(len(filenames), 4)
@@ -344,12 +354,10 @@ class NodeManagerTests(unittest.TestCase):
             music.toggle_all_konsoles.trigger()
             action.assert_called_once_with(music.nodes, music.list_screens, True)
         before = scifi.nodes[0].node_svg.power_led_color
-        data = {f'alive_{node.name}': True for node in mbs_node.MBSNode.list_of_nodes}
-        original = data.copy()
-        music.data_received(data)
-        self.assertEqual(data, original)
+        for node in music.nodes:
+            node.probe.reachable.emit(True)
         self.assertEqual(scifi.nodes[0].node_svg.power_led_color, before)
-        self.assertEqual(music.nodes[0].node_svg.power_led_color, 'lightgreen')
+        self.assertEqual(music.nodes[0].node_svg.power_led_color, 'green')
 
     def test_heartbeat_recolors_embedded_led_in_both_illustrations(self):
         self.configs[1]['pc_type'] = 'intel_music'
@@ -357,15 +365,12 @@ class NodeManagerTests(unittest.TestCase):
         window = self.controller.open_group('MUSIC')
         for node in window.nodes:
             self.assertFalse(hasattr(node, 'status_ping'))
-            self.assertEqual(node.node_svg.power_led_color, 'green')
-        window.node_worker.stop()
-        window.threadpool.waitForDone()
-        self.app.processEvents()
-        window.ping_toggling = False
-        for alive, color in ((True, 'lightgreen'), (True, 'green'),
-                             (False, 'pink'), (False, 'red'), (True, 'lightgreen')):
-            window.data_received({f'alive_{node.name}': alive for node in window.nodes})
+            self.assertEqual(node.node_svg.power_led_color, 'gray')
+            node.probe.stop()
+        for alive, color in ((True, 'green'), (True, 'lightgreen'),
+                             (False, 'red'), (False, 'pink'), (True, 'green')):
             for node in window.nodes:
+                node.probe.reachable.emit(alive)
                 with self.subTest(pc_type=node.pc_type, color=color):
                     renderer = node.node_svg.renderer()
                     self.assertEqual(node.node_svg.power_led_color, color)
@@ -380,27 +385,86 @@ class NodeManagerTests(unittest.TestCase):
                     painter.end()
                     self.assertEqual(image.pixelColor(32, 32), QColor(color))
 
-    def test_unreachable_node_starts_with_red_svg_led(self):
-        with patch.object(mbs_node.MBSNode, 'check_ssh', return_value=False):
-            window = self.controller.open_group('PLSCI')
-            self.assertEqual(window.nodes[0].node_svg.power_led_color, 'red')
-            self.assertEqual(window.nodes[0].status, mbs_node.NodeStatus.DEAD)
+    def test_single_node_opens_before_ssh_and_recovers_after_reboot(self):
+        self.ssh.write_text("""#!/bin/sh
+test -f online || exec /bin/sleep 20
+case "$*" in
+    *"cat ~/FHF1_SCIFI3/murx.usf") echo 'WR_SUBSYSTEM_ID = 0x200,' ;;
+    *) echo alive ;;
+esac
+""")
+        window = self.controller.open_node(self.configs[4])
+        node = window.nodes[0]
+        self.assertTrue(window.isVisible())
+        self.assertEqual(node.probe.process.state(), QProcess.ProcessState.NotRunning)
+        self.assertEqual(node.status, mbs_node.NodeStatus.UNKNOWN)
+        self.assertEqual(node.node_svg.power_led_color, 'gray')
+        self.assertIsNone(node._browser_window)
+        self.wait_until(lambda: node.probe.process.state() == QProcess.ProcessState.Running)
+        self.assertFalse(window.grab().isNull())
+        node.probe.timeout.start(40)
+        self.wait_until(lambda: node.status == mbs_node.NodeStatus.DEAD)
+        self.assertEqual(node.node_svg.power_led_color, 'red')
+        (self.workdir / 'online').touch()
+        self.wait_until(lambda: node.WR_SUBSYSTEM_ID == '0x200', timeout=3)
+        self.assertTrue(node.isEnabled())
+        self.assertEqual(node.status, mbs_node.NodeStatus.ALIVE)
+        self.assertEqual(node.node_svg.power_led_color, 'green')
+        self.assertIn(b'WR: 0x200', node.node_svg._svg_data)
+        self.assertIsNone(node._browser_window)
+
+    def test_stalled_ssh_does_not_delay_other_nodes_or_closing(self):
+        self.ssh.write_text("""#!/bin/sh
+case "$*" in
+    *node-1*) exec /bin/sleep 20 ;;
+    *murx.usf*) echo 'WR_SUBSYSTEM_ID=0x300' ;;
+    *) echo alive ;;
+esac
+""")
+        window = self.controller.open_group('MUSIC')
+        slow, fast = window.nodes
+        self.wait_until(lambda: fast.WR_SUBSYSTEM_ID == '0x300')
+        self.assertEqual(slow.status, mbs_node.NodeStatus.UNKNOWN)
+        self.assertEqual(slow.probe.process.state(), QProcess.ProcessState.Running)
+        self.assertEqual(fast.status, mbs_node.NodeStatus.ALIVE)
+        started = time.monotonic()
+        window.close()
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertFalse(slow.probe.running)
+        self.assertEqual(slow.probe.process.state(), QProcess.ProcessState.NotRunning)
+
+    def test_config_timeout_does_not_mark_ssh_unreachable(self):
+        self.ssh.write_text("""#!/bin/sh
+case "$*" in
+    *murx.usf*) exec /bin/sleep 20 ;;
+    *) echo alive ;;
+esac
+""")
+        node = self.controller.open_group('PLSCI').nodes[0]
+        self.wait_until(lambda: node.status == mbs_node.NodeStatus.ALIVE and
+                        node.probe.process.state() == QProcess.ProcessState.Running)
+        node.probe.timeout.start(40)
+        self.wait_until(lambda: node.probe.timer.isActive())
+        self.assertEqual(node.status, mbs_node.NodeStatus.ALIVE)
+        self.assertIsNone(node.WR_SUBSYSTEM_ID)
 
     def test_close_and_reopen_preserves_other_windows(self):
         self.controller.open_selection('ALL')
         music = self.controller.windows['MUSIC']
         scifi = self.controller.windows['SCIFI']
-        scifi.nodes[0].browser_window.show()
-        music.nodes[0].browser_window.show()
-        worker = music.node_worker
+        self.assertTrue(all(node._browser_window is None for node in mbs_node.MBSNode.list_of_nodes))
+        scifi.nodes[0].show_hide_dashboard()
+        music.nodes[0].show_hide_dashboard()
+        dashboard = music.nodes[0].browser_window
+        self.assertTrue(dashboard.isVisible())
         music.move(75, 85)
         music.close()
-        self.assertTrue(worker.stopped.is_set())
-        self.assertEqual(music.threadpool.activeThreadCount(), 0)
+        self.assertFalse(dashboard.isVisible())
+        self.assertTrue(all(not node.probe.running for node in music.nodes))
         self.assertNotIn('MUSIC', self.controller.windows)
         self.assertTrue(scifi.isVisible())
         self.assertTrue(scifi.nodes[0].browser_window.isVisible())
-        self.assertFalse(scifi.node_worker.stopped.is_set())
+        self.assertTrue(all(node.probe.running for node in scifi.nodes))
         replacement = self.controller.open_group('MUSIC')
         self.assertIsNot(replacement, music)
         self.assertEqual((replacement.x(), replacement.y()), (75, 85))
@@ -418,14 +482,16 @@ class NodeManagerTests(unittest.TestCase):
 
     def test_polling_updates_only_its_window_and_stops_on_close(self):
         window = self.controller.open_group('MUSIC')
-        received = []
-        window.node_worker.signals.data.connect(received.append)
-        QTest.qWait(1200)
-        self.assertTrue(received)
-        self.assertEqual(set(received[0]), {f'alive_{n.name}' for n in window.nodes})
-        self.assertTrue(all(received[0].values()))
+        received = {node: [] for node in window.nodes}
+        for node in window.nodes:
+            node.probe.reachable.connect(received[node].append)
+        self.wait_until(lambda: all(received.values()))
+        self.assertTrue(all(results == [True] for results in received.values()))
         window.close()
-        self.assertEqual(window.threadpool.activeThreadCount(), 0)
+        self.assertTrue(all(not n.probe.timer.isActive() and not n.probe.timeout.isActive()
+                            for n in window.nodes))
+        QTest.qWait(50)
+        self.assertTrue(all(results == [True] for results in received.values()))
 
     def test_combined_start_keeps_timesorter_last_regardless_of_order(self):
         calls = []

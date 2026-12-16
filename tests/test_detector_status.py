@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'package'))
 
 from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import QPolygonF
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
@@ -65,10 +66,23 @@ class DetectorStatusTests(unittest.TestCase):
             polygon = self.diagram.element_polygon(region)
             for i in range(4):
                 middle = (polygon[i] + polygon[(i + 1) % 4]) * 0.5
-                self.assertEqual(image.pixelColor(int(middle.x()), int(middle.y())).name(),
-                                 STATUS_COLORS['offline'])
+                # Antialiasing can blend the exact midpoint of a slanted edge.
+                colors = {image.pixelColor(int(middle.x()) + dx, int(middle.y()) + dy).name()
+                          for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+                self.assertIn(STATUS_COLORS['offline'], colors)
             center = polygon.boundingRect().center().toPoint()
             self.assertNotEqual(image.pixelColor(center).name(), STATUS_COLORS['offline'])
+
+    def test_status_border_is_two_pixels_wide_even_on_hover(self):
+        region = 'FHF1_MUSIC'
+        self.diagram.set_node_status('pc-3', 'healthy')
+        # An aligned edge lets us measure the stroke without subpixel rounding.
+        polygon = QPolygonF([QPointF(30, 30), QPointF(90, 30), QPointF(90, 90), QPointF(30, 90)])
+        self.diagram.hotspots = {region: self.diagram._svg_transform().inverted()[0].map(polygon)}
+        for self.diagram.hovered_id in (None, region):
+            image = self.diagram.grab().toImage().scaled(self.diagram.size())
+            pixels = [x for x in range(25, 36) if image.pixelColor(x, 60).name() == STATUS_COLORS['healthy']]
+            self.assertEqual(pixels, [29, 30])
 
     def test_status_changes_update_hovered_alias_without_pointer_motion(self):
         region = 'FHF1_PLSCI'

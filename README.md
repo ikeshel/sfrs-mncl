@@ -115,9 +115,11 @@ have no chamber. The full directory and hostname remain available in its tooltip
 The SVG text object `whiterabbit_id` (also accepting `whiterubbit_id`) shows
 `WR: <WR_SUBSYSTEM_ID>` from the node's
 MURX configuration, replacing the separate subsystem label. It is hidden for TimeSorter.
-The SVG element `led_power` displays SSH reachability: green/light green when
-reachable, red/pink when unreachable. It replaces the separate status dot and
-scales with the illustration; this is connectivity status, not a hardware power measurement.
+The window opens before SSH checks begin. Each PC's `led_power` starts gray,
+then blinks green when SSH is reachable or red when it is unreachable.
+PCs are checked independently, so a rebooting PC does not delay the others.
+The WR label shows a dash until the configuration arrives and refreshes
+after reconnection. Each dashboard loads the first time you open it.
 Each window's menus control only its own nodes and its position is saved
 separately. Normal window resizing preserves the width-to-height ratio of its
 saved size. Without a saved geometry file, the initial layout uses each node
@@ -322,8 +324,8 @@ reboot. This records the current boot ID and lingering state on each enrolled
 PC. New installations record them during installation.
 
 The overview checks active hosts in the background when opened and 30 seconds
-after each scan finishes. Use **Check IOCs** to refresh sooner. A 3-pixel
-frame shows each detector's status. Hover over a detector or the Time sorter
+after each scan finishes. Use **Check IOCs** to refresh sooner. The color of
+each detector's 2-pixel border shows its status. Hover over a detector or the Time sorter
 frame to see uptime, service states, lingering
 and errors. Shared detectors count as one PC in the legend.
 
@@ -336,6 +338,8 @@ and errors. Shared detectors count as one PC in the legend.
 | Blue | The first check is pending. |
 
 Each probe targets `SFRS:<HOST>:MBSPC:UPTIME` directly at `<host>:5064`.
+On MUSIC PCs the same query also includes `<host>:5068` for installations
+where NHV still uses 5064 and MBSPC uses 5068.
 The desktop needs `caget` on PATH, in EPICS Base, or under
 `~/EPICS/base-*/bin/linux-x86_64`. MUSIC HV indicators use the reported
 service states. The monitor does not read or write HV settings. A green

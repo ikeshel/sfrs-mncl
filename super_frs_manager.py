@@ -37,7 +37,7 @@ from mncl_logger        import MnclLogger
 from win_pos_manager    import WindowPositionManager
 from menu_bar           import MenuBarManager
 from yaml_manager       import YamlManager
-from detector_map       import DetectorMapWidget, STATUS_COLORS, STATUS_LABELS
+from detector_map       import DetectorMapWidget, STATUS_BORDER_WIDTH, STATUS_COLORS, STATUS_LABELS
 from ioc_monitor        import IocMonitor
 from node_process       import NodeProcessController
 from node_groups        import DETECTOR_GROUPS, node_group
@@ -197,7 +197,8 @@ class SuperFrsManager(   QMainWindow,
             f'<span style="color:{STATUS_COLORS[key]}"><b>▢</b></span> {label} {counts[key]}'
             for key, label in STATUS_LABELS.items() if key != 'checking' or counts[key]))
         if host == self.sorter_host:
-            self.sorter_status.setStyleSheet(f'border: 3px solid {STATUS_COLORS[state]}; padding: 1px 5px')
+            self.sorter_status.setStyleSheet(
+                f'border: {STATUS_BORDER_WIDTH}px solid {STATUS_COLORS[state]}; padding: 1px 5px')
             self.sorter_status.setToolTip(f'{host} — {STATUS_LABELS[state]}\n{detail}')
 
     def setup_detector_menus(self):
