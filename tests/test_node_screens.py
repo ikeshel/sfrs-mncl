@@ -54,7 +54,8 @@ class ScreenLifecycleTests(unittest.TestCase):
         (self.root / 'config').mkdir()
         sockets = self.root / 'sockets'
         sockets.mkdir(mode=0o700)
-        self.env = patch.dict(os.environ, {'SCREENDIR': str(sockets), 'SHELL': '/bin/bash'})
+        self.env = patch.dict(os.environ, {'HOME': str(self.root), 'SCREENDIR': str(sockets),
+                                           'SHELL': '/bin/bash'})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.output = contextlib.redirect_stdout(io.StringIO())

@@ -166,7 +166,7 @@ class ConsoleCommandTests(unittest.TestCase):
             self.real_open('ikeshel@x86l-207_ioc_mbs', 'ikeshel@x86l-207', 'ioc_mbs', 'SCIFI')
             command = popen.call_args.args[0]
             self.assertEqual(command[0], 'konsole')
-            self.assertIn('check_screens.csh --group SCIFI', command[-1])
+            self.assertIn('check_screens.csh --group SCIFI --console', command[-1])
             self.assertIn('screen -dr ioc_mbs', command[-1])
 
 

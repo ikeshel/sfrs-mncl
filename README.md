@@ -168,12 +168,15 @@ the corresponding IOCs. **Open/Close node konsoles** uses the same selection:
 
 The MBS PC monitoring IOC starts in `ioc_mbs` on every node. MUSIC nodes also
 start the NHV and PHV IOCs in their corresponding screens. Opening a console
-also runs this preparation. Existing IOC processes are reused; an IOC already
-running outside its intended screen is reported instead of starting a duplicate.
+also prepares the screens. For [supervised IOCs](#automatic-ioc-crash-recovery),
+opening a console only attaches to an existing session. **Open screens** starts
+the selected services. The helper reuses existing IOCs and reports a conflict
+if an IOC is already running outside its intended screen.
 MBS acquisition and WebMBS retain their separate start actions.
 
-**Kill screens** exits the managed IOCs, terminates any that do not exit, and
-closes all configured sessions, including old NHV/PHV sessions on non-MUSIC PCs.
+**Kill screens** requests an intentional stop for each supervised IOC through
+systemd, then closes the remaining configured sessions, including old NHV/PHV
+sessions on non-MUSIC PCs. It never directly kills a service-owned session.
 Closing all consoles also includes any old HV consoles; checkbox status only
 requires the screens applicable to that node. Closing a console or manager window
 leaves the remote processes running. Stopping an HV IOC stops its software connection;
@@ -237,6 +240,97 @@ on that PC:
 
 The `.csh` filenames are retained for existing callers; these two wrappers now
 use `/bin/sh` to invoke the shared Python helper.
+
+### Automatic IOC crash recovery
+
+The optional [user service](systemd/sfrs-ioc@.service) supervises one IOC in
+one interactive GNU Screen session. Nodes without this installation keep the
+original on-demand Screen workflow. The installer leaves MBS acquisition and
+WebMBS under their existing controls.
+
+#### Boot and logout on the MBS PCs
+
+Each PC runs its own systemd user manager for `ikeshel`, even when every PC
+mounts the same home directory. `systemctl --user is-system-running` reports
+the manager's state **now**. With `Linger=no` the first login normally starts
+the manager, and the last logout can stop it along with its services.
+[Lingering](https://manpages.debian.org/bookworm/systemd/loginctl.1.en.html)
+starts the manager at boot and keeps it available after logout. Enabling an IOC
+selects it for startup. The unit's restart policy handles later crashes.
+
+On each selected PC, check lingering and enable it once if the site permits it.
+Keep this out of the shared `.bashrc`. Boot must work before anyone opens a shell.
+
+```bash
+loginctl show-user ikeshel -p Linger
+loginctl enable-linger ikeshel
+loginctl show-user ikeshel -p Linger
+```
+
+Check again after the next planned network boot. If the setting is denied or
+resets, ask the administrator to persist it for the MBS PCs. The shared home
+must also be mounted when the user manager starts. Review other enabled user
+services in that home, as they can also start at boot.
+
+#### Install on a selected PC
+
+Run as `ikeshel` in the shared checkout. Start with one monitoring IOC, for
+example on X86L-235. The dry run checks the host, user manager, lingering,
+executable and conflicting processes or Screen sessions.
+
+```bash
+cd ~/sfrs-mncl
+./scripts/install_ioc_services.py --dry-run --mbs-only
+```
+
+For a manual IOC, arrange a maintenance window, exit its EPICS shell and
+close the remaining shell in that IOC's Screen. The installer refuses to take
+over an unmanaged instance. Once the checks pass, install and start it.
+
+```bash
+./scripts/install_ioc_services.py --mbs-only
+systemctl --user status sfrs-ioc@ioc_mbs.service
+screen -x ioc_mbs
+```
+
+Detach with **Ctrl+A**, then **d**. Typing `exit` at the EPICS prompt triggers
+recovery. Use `systemctl --user stop sfrs-ioc@ioc_mbs.service` for an intentional
+stop. **Open screens** or `systemctl --user start` starts it again. A stop leaves
+the service enabled for the next boot.
+
+- Run the installer on each selected PC. The unit and enablement links are
+  shared. Each PC checks for its own file under
+  `~/.config/sfrs-mncl/iocs/<short-hostname>/<screen>` before starting an IOC.
+  Preserve hostname case. Avoid `systemctl --user disable` on a shared home
+  when the intention is to stop just one PC, since it removes a shared link.
+- Omit `--mbs-only` to include `ioc_nhv` and `ioc_phv` on MUSIC PCs. Check
+  their startup and device configuration before enabling unattended recovery.
+  Reinstalling reuses running services. Inactive and unknown hosts are rejected.
+- If lingering is unavailable, `--allow-no-linger` explicitly allows login-based
+  supervision. Recovery lasts only while that PC's user manager is running.
+- User services do not read `.bashrc`. Put host-specific variables such as
+  `MBSPC_CONFIG=/absolute/path/to/host.cmd` in the optional file
+  `~/.config/sfrs-mncl/iocs/<short-hostname>/ioc_mbs.env`. Variables specified
+  in `config/screen_iocs.yaml` take precedence.
+
+#### Check recovery
+
+The supervisor watches the IOC executable even if another Screen window stays
+open. It reports process readiness, which does not establish EPICS PV health.
+On unexpected exit systemd waits five seconds before retrying and allows five
+starts in 60 seconds. A duplicate instance or invalid configuration (exit 78)
+requires operator intervention. Inspect the console log in
+`~/sfrs-mncl/logs/<hostname>_<screen>.log` and the service journal.
+
+```bash
+systemctl --user show sfrs-ioc@ioc_mbs.service -p ActiveState -p NRestarts
+journalctl --user -u sfrs-ioc@ioc_mbs.service -b -n 50
+```
+
+After correcting a repeated failure, clear the start limit with
+`systemctl --user reset-failed sfrs-ioc@ioc_mbs.service` and start the service.
+
+### Other remote tools
 
 The legacy demonstration `scripts/dbus_konsole_tabs.sh` calls `qdbus`, whereas
 `konsole_manager.py` uses `qdbus6`. The default dependency list supplies `qdbus6`;

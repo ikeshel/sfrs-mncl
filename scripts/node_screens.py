@@ -28,6 +28,10 @@ from screen_config import screens_for_group
 IOC_WINDOW = 'mncl-ioc'
 
 
+def ioc_unit(name):
+    return f'sfrs-ioc@{name}.service'
+
+
 @dataclass(frozen=True)
 class Process:
     pid: int
@@ -36,10 +40,12 @@ class Process:
     executable: str
 
 
-def processes():
+def processes(pids=None):
     """Read only this user's processes, including PID birth times for safe signals."""
     result = {}
-    for path in Path('/proc').glob('[0-9]*'):
+    paths = (Path('/proc').glob('[0-9]*') if pids is None
+             else (Path('/proc') / str(pid) for pid in pids))
+    for path in paths:
         try:
             if path.stat().st_uid != os.getuid():
                 continue
@@ -71,7 +77,8 @@ def still_running(process, snapshot):
 @contextmanager
 def lifecycle_lock():
     # Serialize startup from several consoles/managers for the same login account.
-    directory = Path.home() / '.cache/sfrs-mncl'
+    # A network home may be shared by all of the readout PCs.
+    directory = Path.home() / '.cache/sfrs-mncl' / socket.gethostname().split('.')[0]
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / 'screens.lock').open('w') as lock:
         deadline = time.monotonic() + 15
@@ -99,14 +106,42 @@ class ScreenManager:
                 if name not in self.screens:
                     self.screens.append(name)
         self.iocs = yaml.safe_load((self.root / 'config/screen_iocs.yaml').read_text())['iocs']
-        host = socket.gethostname().split('.')[0].lower()
+        self.host = socket.gethostname().split('.')[0]
         nodes = yaml.safe_load((self.root / 'config/mbs_nodes.yaml').read_text())['nodes']
         node = next((node for node in nodes
-                     if node['host_name'].split('.')[0].lower() == host), None)
+                     if node['host_name'].split('.')[0].lower() == self.host.lower()), None)
         self.active = node.get('active', True) if node else True
-        if group is None:
-            group = node_group(node) if node else None
-        self.group = group
+        self.host_group = node_group(node) if node else None
+        self.group = group if group is not None else self.host_group
+
+    def ioc_names(self):
+        """Only the physical node's assignment can authorize a user service."""
+        if not self.active or self.host_group is None:
+            return []
+        return [name for name in screens_for_group(self.screens, self.host_group)
+                if name in self.iocs and self.host_group in self.iocs[name].get('groups', NODE_GROUPS)]
+
+    def ioc_marker(self, name):
+        # Match the template's ConditionPathExists, including hostname case.
+        return Path.home() / '.config/sfrs-mncl/iocs' / self.host / name
+
+    def managed_iocs(self):
+        return [name for name in self.iocs if self.ioc_marker(name).is_file()]
+
+    @staticmethod
+    def service_action(action, names):
+        if not names:
+            return []
+        units = [ioc_unit(name) for name in names]
+        try:
+            result = subprocess.run(['systemctl', '--user', action, *units],
+                                    text=True, capture_output=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return [f'Cannot {action} IOC services: {error}']
+        if result.returncode:
+            detail = result.stderr.strip() or result.stdout.strip()
+            return [f"Cannot {action} {' '.join(units)}: {detail}"]
+        return []
 
     def screen(self, *args, check=True):
         result = subprocess.run(['screen', *args], capture_output=True, text=True, timeout=5,
@@ -151,7 +186,7 @@ class ScreenManager:
         launch = launch.replace('\\', '\\\\').replace('$', '\\$')
         logs = self.root / 'logs'
         logs.mkdir(exist_ok=True)
-        log_path = logs / f'{socket.gethostname().split(".")[0]}_{name}.log'
+        log_path = logs / f'{self.host}_{name}.log'
         # A separate foreground window also upgrades existing, empty IOC screens.
         self.screen('-S', session, '-X', 'logfile', str(log_path))
         self.screen('-S', session, '-X', 'logfile', 'flush', '1')
@@ -166,11 +201,17 @@ class ScreenManager:
             time.sleep(0.1)
         raise RuntimeError(f'{name}: IOC did not stay running; inspect {log_path}')
 
-    def open(self):
+    def open(self, console=False):
         if not self.active:
             return ['This node is inactive in config/mbs_nodes.yaml; no screens or IOCs started.']
-        errors = []
+        managed = self.managed_iocs()
+        # A console attachment must not undo an intentional systemctl stop.
+        starts = [name for name in self.ioc_names() if name in managed]
+        errors = [] if console else self.service_action('start', starts)
         for name in screens_for_group(self.screens, self.group):
+            if name in managed:
+                # Never create a competing Screen, even when systemd is unavailable.
+                continue
             try:
                 sessions = self.sessions().get(name, [])
                 if len(sessions) > 1:
@@ -189,13 +230,15 @@ class ScreenManager:
         return errors
 
     def stop(self):
+        managed = self.managed_iocs()
+        errors = self.service_action('stop', managed)
         sessions = self.sessions()
-        targets = [session for name in self.screens for session in sessions.get(name, [])]
+        targets = [session for name in self.screens if name not in managed
+                   for session in sessions.get(name, [])]
         snapshot = processes()
-        executables = {spec['executable'] for spec in self.iocs.values()}
+        executables = {spec['executable'] for name, spec in self.iocs.items() if name not in managed}
         iocs = [p for p in snapshot.values() if p.executable in executables and
                 any(belongs_to(p, int(session.split('.')[0]), snapshot) for session in targets)]
-        errors = []
         for session in targets:
             if self.ioc_window_exists(session):
                 self.screen('-S', session, '-p', IOC_WINDOW, '-X', 'stuff', 'exit\r', check=False)
@@ -238,11 +281,13 @@ def main(argv=None):
     parser.add_argument('action', choices=['open', 'stop'])
     parser.add_argument('--group', choices=NODE_GROUPS,
                         help='Node group; otherwise determined from hostname and mbs_nodes.yaml.')
+    parser.add_argument('--console', action='store_true',
+                        help='Prepare a console without starting stopped systemd services.')
     args = parser.parse_args(argv)
     try:
         with lifecycle_lock():
             manager = ScreenManager(group=args.group)
-            errors = manager.open() if args.action == 'open' else manager.stop()
+            errors = manager.open(console=args.console) if args.action == 'open' else manager.stop()
         for error in errors:
             print(error, file=sys.stderr)
         return int(bool(errors))

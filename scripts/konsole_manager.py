@@ -138,7 +138,7 @@ def find_window(title):
 
 def open_konsol(title, login, screen, group=None):
     arguments = f' --group {shlex.quote(group)}' if group else ''
-    remote = (f'~/sfrs-mncl/bin/check_screens.csh{arguments}; '
+    remote = (f'~/sfrs-mncl/bin/check_screens.csh{arguments} --console; '
               f'screen -dr {shlex.quote(screen)}')
     command = (f'ssh -X -t {shlex.quote(login)} {shlex.quote(remote)}; '
                "bash -lc 'echo Session ended; exec bash'")

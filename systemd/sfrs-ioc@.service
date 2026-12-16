@@ -1,0 +1,23 @@
+[Unit]
+Description=Super-FRS EPICS IOC %i
+# Shared homes also share the default.target.wants links.
+ConditionPathExists=%h/.config/sfrs-mncl/iocs/%l/%i
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=main
+WorkingDirectory=%h/sfrs-mncl
+EnvironmentFile=-%h/.config/sfrs-mncl/iocs/%l/%i.env
+ExecStart=/usr/bin/python3 %h/sfrs-mncl/scripts/ioc_service.py run %i
+ExecStop=/usr/bin/python3 %h/sfrs-mncl/scripts/ioc_service.py stop %i
+TimeoutStartSec=10s
+TimeoutStopSec=15s
+Restart=always
+RestartSec=5s
+# Invalid configuration and existing independent IOCs require operator action.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target
