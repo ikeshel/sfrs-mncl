@@ -28,8 +28,9 @@ chambers:
     directory: FPF2
     active:    true
 
+    detectors:
     - detector:   SCIFI1
-      node_name:  'x86l-234'
+      node_name:  'x86l-232'
       directory:  FPF2_SCIFI1
       active:     true
 
@@ -39,7 +40,7 @@ chambers:
       active:     true
 
     - detector:   SCIFI2
-      node_name:  'x86l-235'
+      node_name:  'x86l-233'
       directory:  FPF2_SCIFI2
       active:     true
     
@@ -49,8 +50,9 @@ chambers:
     directory: FPF3
     active:    true
 
+    detectors:
     - detector:   SCIFI1
-      node_name:  'x86l-237'
+      node_name:  'x86l-234'
       directory:  FPF3_SCIFI1
       active:     true
 
@@ -60,8 +62,9 @@ chambers:
     directory: FPF4
     active:    true
 
+    detectors:
     - detector:   SCIFI1
-      node_name:  'x86l-241'
+      node_name:  'x86l-235'
       directory:  FPF4_SCIFI1
       active:     true
 
@@ -71,7 +74,7 @@ chambers:
       active:     true
 
     - detector:   SCIFI2
-      node_name:  'x86l-244'
+      node_name:  'x86l-237'
       directory:  FPF4_SCIFI2
       active:     true
 
@@ -81,6 +84,7 @@ chambers:
     directory: FMF1
     active:    true
 
+    detectors:
     - detector:   SCIFI1
       node_name:  'x86l-245'
       directory:  FMF1_SCIFI1
@@ -102,6 +106,7 @@ chambers:
     directory: FMF2
     active:    true
 
+    detectors:
     - detector:   SCIFI1
       node_name:  'x86l-247'
       directory:  FMF2_SCIFI1
@@ -123,6 +128,7 @@ chambers:
     directory: FMF3
     active:    true
 
+    detectors:
     - detector:   SCIFI1
       node_name:  'x86l-249'
       directory:  FMF3_SCIFI1
@@ -144,6 +150,7 @@ chambers:
     directory: FHF1
     active:    true
 
+    detectors:
     - detector:   SCIFI1
       node_name:  'x86l-251'
       directory:  FHF1_SCIFI1

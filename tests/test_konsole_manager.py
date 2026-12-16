@@ -13,12 +13,26 @@ from scripts import konsole_manager as consoles
 
 
 class ConsoleConfigurationTests(unittest.TestCase):
-    def test_scifi_hosts_come_from_gui_yaml_not_incomplete_legacy_list(self):
+    def test_console_config_uses_final_scifi_host_assignments(self):
         nodes, screens = consoles.load_config()
-        for host in ['x86l-234', 'x86l-232', 'x86l-237', 'x86l-240', 'x86l-241',
-                     'x86l-245', 'x86l-246', 'x86l-247', 'x86l-248', 'x86l-249',
-                     'x86l-250', 'x86l-251', 'x86l-252', 'x86l-253']:
-            self.assertIn(host, nodes)
+        scifi_hosts = {node['directory']: host for host, node in nodes.items()
+                       if node.get('sfrs_detectore') == 'SCIFI'}
+        self.assertEqual(scifi_hosts, {
+            'FPF2_SCIFI1': 'x86l-232',
+            'FPF2_SCIFI2': 'x86l-233',
+            'FPF3_SCIFI1': 'x86l-234',
+            'FPF4_SCIFI1': 'x86l-235',
+            'FPF4_SCIFI2': 'x86l-237',
+            'FMF1_SCIFI1': 'x86l-245',
+            'FMF1_SCIFI2': 'x86l-246',
+            'FMF2_SCIFI1': 'x86l-247',
+            'FMF2_SCIFI2': 'x86l-248',
+            'FMF3_SCIFI1': 'x86l-249',
+            'FMF3_SCIFI2': 'x86l-250',
+            'FHF1_SCIFI1': 'x86l-251',
+            'FHF1_SCIFI2': 'x86l-252',
+            'FHF1_SCIFI3': 'x86l-253',
+        })
         self.assertIn('ioc_mbs', screens)
         with contextlib.chdir('/tmp'):
             self.assertEqual(consoles.load_config(), (nodes, screens))

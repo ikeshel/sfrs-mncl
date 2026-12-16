@@ -60,8 +60,9 @@ Legacy shell helpers still use `config/list_of_nodes.conf`; screen helpers use
 Some scripts contain site-specific usernames, hostnames, and paths that must be
 adapted to your installation.
 
-The node distribution follows `Detector Node MBS PC assignment.xlsx`, sheet
-`Main`, updated on 2026-12-03: 14 SCIFI nodes, 2 MUSIC nodes, and 3 PLSCI PCs.
+The `Main` sheet in `Detector Node MBS PC assignment.xlsx` gives the final
+assignments for 14 SCIFI nodes as of 2026-12-07. The inventory also contains
+2 MUSIC nodes and 3 PLSCI PCs.
 TimeSorter keeps its existing assignment. Only `x86l-132` is currently available
 for PLSCI; the planned `x86l-208` and `x86l-209` entries have `active: false`.
 The workbook's alternative `x86l-212` has not replaced `x86l-132` yet. Inactive

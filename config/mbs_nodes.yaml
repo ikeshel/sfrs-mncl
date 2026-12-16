@@ -1,5 +1,6 @@
-# MBS node assignments from Detector Node MBS PC assignment.xlsx, Main!B3:T25 (2026-12-03).
+# MBS node assignments from Detector Node MBS PC assignment.xlsx, Main sheet.
 # Author: Irakli Keshelashvili <i.keshelashvili@gsi.de>
+# Final SCIFI assignments from the 2026-12-07 update. Other groups follow the 2026-12-03 update.
 # Shared PLSCI detector regions are aliases of one physical node.
 
 nodes:
@@ -62,8 +63,8 @@ nodes:
     - FMF3_PLSCI
     - FHF1_PLSCI
 
-  # SCIFI
-  - host_name: x86l-234
+# FPF2 SCIFI 1,2
+  - host_name: x86l-232
     sfrs_chamber: FPF2
     sfrs_detectore: SCIFI
     sfrs_node_id: 1
@@ -71,7 +72,7 @@ nodes:
     directory: FPF2_SCIFI1
     active: true
     pc_type: intel_x86
-  - host_name: x86l-232
+  - host_name: x86l-233
     sfrs_chamber: FPF2
     sfrs_detectore: SCIFI
     sfrs_node_id: 2
@@ -79,7 +80,9 @@ nodes:
     directory: FPF2_SCIFI2
     active: true
     pc_type: intel_x86
-  - host_name: x86l-237
+
+# FPF3 SCIFI 1
+  - host_name: x86l-234
     sfrs_chamber: FPF3
     sfrs_detectore: SCIFI
     sfrs_node_id: 1
@@ -87,7 +90,9 @@ nodes:
     directory: FPF3_SCIFI1
     active: true
     pc_type: intel_x86
-  - host_name: x86l-240
+
+# FPF4 SCIFI 1,2
+  - host_name: x86l-235
     sfrs_chamber: FPF4
     sfrs_detectore: SCIFI
     sfrs_node_id: 1
@@ -95,7 +100,7 @@ nodes:
     directory: FPF4_SCIFI1
     active: true
     pc_type: intel_x86
-  - host_name: x86l-241
+  - host_name: x86l-237
     sfrs_chamber: FPF4
     sfrs_detectore: SCIFI
     sfrs_node_id: 2
@@ -103,6 +108,8 @@ nodes:
     directory: FPF4_SCIFI2
     active: true
     pc_type: intel_x86
+
+# FMF1 SCIFI 1,2
   - host_name: x86l-245
     sfrs_chamber: FMF1
     sfrs_detectore: SCIFI
@@ -119,6 +126,8 @@ nodes:
     directory: FMF1_SCIFI2
     active: true
     pc_type: intel_x86
+
+# FMF2 SCIFI 1,2
   - host_name: x86l-247
     sfrs_chamber: FMF2
     sfrs_detectore: SCIFI
@@ -135,6 +144,8 @@ nodes:
     directory: FMF2_SCIFI2
     active: true
     pc_type: intel_x86
+
+# FMF3 SCIFI 1,2
   - host_name: x86l-249
     sfrs_chamber: FMF3
     sfrs_detectore: SCIFI
@@ -151,6 +162,8 @@ nodes:
     directory: FMF3_SCIFI2
     active: true
     pc_type: intel_x86
+
+# FHF1 SCIFI 1,2,3
   - host_name: x86l-251
     sfrs_chamber: FHF1
     sfrs_detectore: SCIFI
