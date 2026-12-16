@@ -132,6 +132,10 @@ def manage(action, name, lock):
         return 0
     lock.truncate(0)
     manager = node_screens.ScreenManager()
+    # Even a failed launch counts as an attempt this boot. A later manual
+    # stop must stay stopped after systemd unloads the unit from memory.
+    if manager.ioc_marker(name).is_file():
+        manager.record_ioc_boot(name, node_screens.boot_id())
     return supervise(manager, name, lock, *preflight(manager, name))
 
 

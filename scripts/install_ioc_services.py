@@ -27,13 +27,14 @@ def check_user_manager(allow_no_linger):
     user = pwd.getpwuid(os.getuid()).pw_name
     linger = run('loginctl', 'show-user', user, '-p', 'Linger', '--value')
     if linger == 'yes':
-        return
+        return True
     if not allow_no_linger:
         raise RuntimeError(f'Lingering is disabled. Run "loginctl enable-linger {user}" once on '
                            'this node or ask the administrator to persist it in the boot image. '
                            'Use --allow-no-linger for login-only supervision.')
     print('Warning: without lingering, enabled IOCs start on login. Crash recovery lasts only '
           'while the user manager runs and IOCs may stop after the last logout.', file=sys.stderr)
+    return False
 
 
 def check_conflicts(manager, name, sessions):
@@ -67,7 +68,7 @@ def install(manager, dry_run=False, allow_no_linger=False, mbs_only=False):
     print(f'Selected for {manager.host} ({manager.host_group}): {" ".join(units)}', flush=True)
     if manager.root != (Path.home() / 'sfrs-mncl').resolve():
         raise RuntimeError('The service template requires this checkout at ~/sfrs-mncl.')
-    check_user_manager(allow_no_linger)
+    linger = check_user_manager(allow_no_linger)
     sessions = manager.sessions()
     for name in names:
         check_conflicts(manager, name, sessions.get(name, []))
@@ -87,10 +88,16 @@ def install(manager, dry_run=False, allow_no_linger=False, mbs_only=False):
             shutil.copyfile(template, staged)
             staged.replace(installed)
     run('systemctl', '--user', 'daemon-reload')
+    current_boot = node_screens.boot_id()
     for name in names:
         marker = manager.ioc_marker(name)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.touch()
+        manager.record_ioc_boot(name, current_boot)
+    if linger:
+        node_screens.record_boot(manager.linger_boot_file(), current_boot)
+    else:
+        manager.linger_boot_file().unlink(missing_ok=True)
     run('systemctl', '--user', 'enable', '--now', *units)
     for unit in units:
         run('systemctl', '--user', 'is-active', '--quiet', unit)

@@ -16,7 +16,9 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
 
 import yaml
 
@@ -30,6 +32,17 @@ IOC_WINDOW = 'mncl-ioc'
 
 def ioc_unit(name):
     return f'sfrs-ioc@{name}.service'
+
+
+def boot_id():
+    return str(uuid.UUID(Path('/proc/sys/kernel/random/boot_id').read_text().strip()))
+
+
+def record_boot(path, current_boot):
+    """Keep the previous boot across network boots, even with multiple readers."""
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as tmp:
+        tmp.write(current_boot + '\n')
+    Path(tmp.name).replace(path)
 
 
 @dataclass(frozen=True)
@@ -75,13 +88,13 @@ def still_running(process, snapshot):
 
 
 @contextmanager
-def lifecycle_lock():
+def lifecycle_lock(timeout=15):
     # Serialize startup from several consoles/managers for the same login account.
     # A network home may be shared by all of the readout PCs.
     directory = Path.home() / '.cache/sfrs-mncl' / socket.gethostname().split('.')[0]
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / 'screens.lock').open('w') as lock:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + timeout
         while True:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -127,6 +140,12 @@ class ScreenManager:
 
     def managed_iocs(self):
         return [name for name in self.iocs if self.ioc_marker(name).is_file()]
+
+    def record_ioc_boot(self, name, current_boot):
+        record_boot(self.ioc_marker(name).with_suffix('.boot'), current_boot)
+
+    def linger_boot_file(self):
+        return self.ioc_marker('linger.boot')
 
     @staticmethod
     def service_action(action, names):
@@ -231,6 +250,9 @@ class ScreenManager:
 
     def stop(self):
         managed = self.managed_iocs()
+        # Also cover a stop requested while the unit is still inactive.
+        for name in managed:
+            self.record_ioc_boot(name, boot_id())
         errors = self.service_action('stop', managed)
         sessions = self.sessions()
         targets = [session for name in self.screens if name not in managed

@@ -46,6 +46,9 @@ class UserServiceTests(unittest.TestCase):
         unit = 'sfrs-ioc@ioc_mbs.service'
         self.run.assert_any_call('systemctl', '--user', 'enable', '--now', unit)
         self.assertTrue((self.config / 'sfrs-mncl/iocs/PC1/ioc_mbs').is_file())
+        self.assertEqual(self.manager.linger_boot_file().read_text().strip(), node_screens.boot_id())
+        self.assertEqual(self.manager.ioc_marker('ioc_mbs').with_suffix('.boot').read_text().strip(),
+                         node_screens.boot_id())
         template = (self.config / 'systemd/user/sfrs-ioc@.service').read_text()
         self.assertIn('ConditionPathExists=%h/.config/sfrs-mncl/iocs/%l/%i', template)
         self.assertIn('Restart=always', template)
@@ -76,6 +79,9 @@ class UserServiceTests(unittest.TestCase):
             installer.install(self.manager, allow_no_linger=True, dry_run=True)
         self.assertIn('logout', warnings.getvalue())
         self.assertFalse(self.config.exists())
+        with contextlib.redirect_stderr(io.StringIO()):
+            installer.install(self.manager, allow_no_linger=True)
+        self.assertFalse(self.manager.linger_boot_file().exists())
 
     def test_unmanaged_instances_block_install_but_owned_ioc_allows_reinstall(self):
         self.pids.return_value = {123}

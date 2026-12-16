@@ -117,6 +117,7 @@ class SuperFrsNavigationTests(unittest.TestCase):
         self.processes.open_directories = set()
         self.processes.open_node.side_effect = lambda config: self.processes.open_directories.add(config['directory'])
         self.processes.close_node.side_effect = lambda config: self.processes.open_directories.discard(config['directory'])
+        self.fixture.patches.enter_context(patch.object(overview.IocMonitor, 'start'))
         self.window = overview.SuperFrsManager()
         self.app = self.fixture.app
         self.app.processEvents()
@@ -235,6 +236,24 @@ class SuperFrsNavigationTests(unittest.TestCase):
         before = self.processes.mock_calls.copy()
         self.window.close()
         self.assertEqual(self.processes.mock_calls, before)
+
+    def test_monitor_updates_map_legend_and_sorter_without_opening_windows(self):
+        monitor = self.window.ioc_monitor
+        self.assertTrue(monitor.recovery.is_set())
+        self.window.auto_recover.click()
+        self.assertFalse(monitor.recovery.is_set())
+        monitor.busy_changed.emit(True)
+        self.assertFalse(self.window.refresh_iocs.isEnabled())
+        monitor.status_changed.emit('x86l-132', 'healthy', 'PV available')
+        for directory in ('FMF2_PLSCI', 'FMF3_PLSCI', 'FHF1_PLSCI'):
+            self.assertIn('PV available', self.window.sfrs_svg._node_tooltip(directory))
+        self.assertIn('IOC healthy 1', self.window.ioc_legend.text())
+        monitor.status_changed.emit('node-0', 'offline', 'Timeout')
+        self.assertIn('Timeout', self.window.sorter_status.toolTip())
+        monitor.busy_changed.emit(False)
+        self.assertTrue(self.window.refresh_iocs.isEnabled())
+        self.processes.open_node.assert_not_called()
+        self.processes.close_node.assert_not_called()
 
     def test_overview_actions_forward_to_running_node_proxies(self):
         node = Mock()

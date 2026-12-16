@@ -16,6 +16,14 @@ from node_aliases import node_config_lookup
 
 SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 INKSCAPE_NAMESPACE = 'http://www.inkscape.org/namespaces/inkscape'
+STATUS_COLORS = {'healthy': '#148449', 'unavailable': '#db8500', 'offline': '#ce303b',
+                 'inactive': '#757d89', 'checking': '#2573c6'}
+STATUS_LABELS = {'healthy': 'IOC healthy', 'unavailable': 'IOC unavailable',
+                 'offline': 'Unreachable', 'inactive': 'Inactive', 'checking': 'Checking'}
+
+
+def _host_key(host):
+    return host.split('.', 1)[0].lower()
 
 
 class DetectorMapWidget(QSvgWidget):
@@ -24,6 +32,7 @@ class DetectorMapWidget(QSvgWidget):
     def __init__(self, filename, node_configs, parent=None):
         super().__init__(parent)
         self.node_configs = node_config_lookup(node_configs)
+        self._statuses = {}
         self.hovered_id = None
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
@@ -77,6 +86,22 @@ class DetectorMapWidget(QSvgWidget):
                 return element_id
         return None
 
+    def set_node_status(self, host, state, detail=''):
+        if state not in STATUS_COLORS:
+            raise ValueError(f'Unknown node status: {state}')
+        key = _host_key(host)
+        if self._statuses.get(key) == (state, detail):
+            return
+        self._statuses[key] = (state, detail)
+        if self.hovered_id:
+            self.setToolTip(self._node_tooltip(self.hovered_id))
+        self.update()
+
+    def _status(self, config):
+        if not config.get('active', True):
+            return 'inactive', ''
+        return self._statuses.get(_host_key(config['host_name']), (None, ''))
+
     def _node_tooltip(self, element_id):
         if not element_id:
             return ''
@@ -84,8 +109,13 @@ class DetectorMapWidget(QSvgWidget):
         if config is None:
             return f'{element_id}\nNo MBS PC assigned'
         text = f"{config['node_name']}\nMBS PC: {config['host_name']}"
-        if not config.get('active', True):
+        state, detail = self._status(config)
+        if state == 'inactive':
             text += '\nStatus: inactive (planned node)'
+        elif state:
+            text += f'\nStatus: {STATUS_LABELS[state]}'
+            if detail:
+                text += f'\n{detail}'
         return text
 
     def event(self, event):
@@ -116,6 +146,21 @@ class DetectorMapWidget(QSvgWidget):
             color.setAlpha(45)
             painter.setBrush(color)
             painter.drawPolygon(self.element_polygon(self.hovered_id))
+
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for element_id in self.hotspots:
+            config = self.node_configs.get(element_id.upper())
+            if config is None:
+                continue
+            state, _ = self._status(config)
+            if state:
+                # The hit polygon is already in widget coordinates, so the frame
+                # stays three pixels wide at every map size and follows rotations.
+                pen = QPen(QColor(STATUS_COLORS[state]), 3)
+                pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+                painter.setPen(pen)
+                painter.drawPolygon(self.element_polygon(element_id))
 
     def mouseMoveEvent(self, event):
         element_id = self.element_at(event.position())

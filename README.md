@@ -313,6 +313,51 @@ the service enabled for the next boot.
   `~/.config/sfrs-mncl/iocs/<short-hostname>/ioc_mbs.env`. Variables specified
   in `config/screen_iocs.yaml` take precedence.
 
+#### Monitor the nodes from the Super FRS Detector Manager
+
+Update the desktop and the shared `~/sfrs-mncl` checkout. Run
+`./super_frs_manager.py` on the desktop. For already installed services, leave
+**Recover after reboot** checked for one successful check **before** the next
+reboot. This records the current boot ID and lingering state on each enrolled
+PC. New installations record them during installation.
+
+The overview checks active hosts in the background when opened and 30 seconds
+after each scan finishes. Use **Check IOCs** to refresh sooner. A 3-pixel
+frame shows each detector's status. Hover over a detector or the Time sorter
+frame to see uptime, service states, lingering
+and errors. Shared detectors count as one PC in the legend.
+
+| Indicator | What the check found |
+| --- | --- |
+| Green | The host's MBSPC uptime PV responded without an alarm. Any reported managed IOC units are active. |
+| Amber | The PC responded but an IOC, service or EPICS check needs attention. |
+| Red | Neither SSH nor the EPICS check established reachability. |
+| Gray | The PC is configured as inactive and receives no queries. |
+| Blue | The first check is pending. |
+
+Each probe targets `SFRS:<HOST>:MBSPC:UPTIME` directly at `<host>:5064`.
+The desktop needs `caget` on PATH, in EPICS Base, or under
+`~/EPICS/base-*/bin/linux-x86_64`. MUSIC HV indicators use the reported
+service states. The monitor does not read or write HV settings. A green
+indicator with an SSH error means the PV responded but recovery could not be
+verified. Configure passwordless SSH as `ikeshel` and verify the host keys on
+the desktop before relying on recovery.
+
+**Recover after reboot** is enabled by default for each overview session. On
+a confirmed new boot the remote helper can restore previously enabled
+lingering and request one start per eligible IOC. It requires the host's
+installation marker, an enabled unit and evidence that it has never started
+this boot. An ordinary network interruption, a stopped IOC on the same boot,
+a failed unit or a missing PV alone does not trigger a restart. The helper
+never provisions new services, clears failure limits or starts MBS or WebMBS.
+Local systemd handles crashes independently of the desktop.
+
+Clear the checkbox to stop sending recovery requests. Status checks still use
+SSH, which can start the user manager on login. To test unattended boot, close
+the overview before rebooting and read the uptime PV from the desktop before
+opening any SSH session. For an on-node diagnostic report without a recovery
+request, run `python3 ~/sfrs-mncl/scripts/ioc_health.py`.
+
 #### Check recovery
 
 The supervisor watches the IOC executable even if another Screen window stays

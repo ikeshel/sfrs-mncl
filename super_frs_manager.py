@@ -8,6 +8,7 @@ __email__      = "i.keshelashvili@gsi.de"
 __status__     = "Production"
 
 ##
+from collections import Counter
 import signal
 import sys, os
 from loguru import logger
@@ -15,12 +16,14 @@ from loguru import logger
 ## 
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QWidget,
     QVBoxLayout,
 )
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTime, QTimer
 from PyQt6.QtGui import QAction
 
 ##
@@ -34,7 +37,8 @@ from mncl_logger        import MnclLogger
 from win_pos_manager    import WindowPositionManager
 from menu_bar           import MenuBarManager
 from yaml_manager       import YamlManager
-from detector_map       import DetectorMapWidget
+from detector_map       import DetectorMapWidget, STATUS_COLORS, STATUS_LABELS
+from ioc_monitor        import IocMonitor
 from node_process       import NodeProcessController
 from node_groups        import DETECTOR_GROUPS, node_group
 from node_aliases       import node_config_lookup
@@ -124,6 +128,7 @@ class SuperFrsManager(   QMainWindow,
         self.sfrs_svg = DetectorMapWidget('images/SuperFRS.svg', self.node_configs.values(), self)
         self.sfrs_svg.node_clicked.connect(self.toggle_node)
         self.layout.addWidget(self.sfrs_svg)
+        self.setup_ioc_monitor(sorter_directory)
 
         ## -------------------------------------------------------------------------------------------
         ## read window position
@@ -148,6 +153,52 @@ class SuperFrsManager(   QMainWindow,
     @property
     def nodes(self):
         return self.node_controller.nodes
+
+    def setup_ioc_monitor(self, sorter_directory):
+        self.ioc_monitor = IocMonitor(self.node_configs.values(), self)
+        self.toolbar.addSeparator()
+        self.refresh_iocs = self.toolbar.addAction('Check IOCs')
+        self.refresh_iocs.triggered.connect(self.ioc_monitor.refresh)
+        self.auto_recover = QCheckBox('Recover after reboot')
+        self.auto_recover.setToolTip(
+            'Restore previously enabled lingering and missing managed IOCs after a new boot.\n'
+            'Clear to skip recovery requests for this session.')
+        self.auto_recover.toggled.connect(self.ioc_monitor.set_recovery)
+        self.auto_recover.setChecked(True)
+        self.toolbar.addWidget(self.auto_recover)
+        self.toolbar.addSeparator()
+        self.last_check = QLabel('Checking IOCs…')
+        self.toolbar.addWidget(self.last_check)
+
+        self.ioc_legend = QLabel()
+        self.statusBar().addWidget(self.ioc_legend)
+        self.sorter_status = QLabel('Time sorter' if sorter_directory else '')
+        self.statusBar().addPermanentWidget(self.sorter_status)
+        self.sorter_host = self.node_configs[sorter_directory]['host_name'].lower() if sorter_directory else None
+        self.host_states = {}
+        for config in self.node_configs.values():
+            state = 'checking' if config.get('active', True) else 'inactive'
+            self.update_ioc_status(config['host_name'].lower(), state, '')
+        self.ioc_monitor.status_changed.connect(self.update_ioc_status)
+        self.ioc_monitor.busy_changed.connect(self.set_ioc_check_busy)
+        self.ioc_monitor.start()
+
+    def set_ioc_check_busy(self, busy):
+        self.refresh_iocs.setEnabled(not busy)
+        self.last_check.setText('Checking IOCs…' if busy else 'Checked ' + QTime.currentTime().toString('HH:mm:ss'))
+
+    def update_ioc_status(self, host, state, detail):
+        self.host_states[host] = state
+        self.sfrs_svg.set_node_status(host, state, detail)
+
+        # Count each physical host once, even when it has several detector regions.
+        counts = Counter(self.host_states.values())
+        self.ioc_legend.setText('&nbsp;&nbsp;&nbsp;'.join(
+            f'<span style="color:{STATUS_COLORS[key]}"><b>▢</b></span> {label} {counts[key]}'
+            for key, label in STATUS_LABELS.items() if key != 'checking' or counts[key]))
+        if host == self.sorter_host:
+            self.sorter_status.setStyleSheet(f'border: 3px solid {STATUS_COLORS[state]}; padding: 1px 5px')
+            self.sorter_status.setToolTip(f'{host} — {STATUS_LABELS[state]}\n{detail}')
 
     def setup_detector_menus(self):
         self.detector_menus = {}
@@ -257,6 +308,7 @@ class SuperFrsManager(   QMainWindow,
         '''Must stay with Main widget'''
         logger.debug("closeEvent")
         self.node_menu_timer.stop()
+        self.ioc_monitor.stop()
         self.stop_konsole_monitor()
         self.save_window_data() # save window position and size on close
 

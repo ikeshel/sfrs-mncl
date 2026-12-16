@@ -37,6 +37,7 @@ state_dir.mkdir(exist_ok=True)
 if sys.argv[1] == '--overview':
     import node_process
     import super_frs_manager as overview
+    overview.IocMonitor.start = lambda self: None
 
     class OfflineProcess(QProcess):
         def setArguments(self, arguments):
