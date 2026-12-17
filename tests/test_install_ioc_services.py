@@ -1,3 +1,4 @@
+# Author: Irakli Keshelashvili <i.keshelashvili@gsi.de>
 """Simulate two user managers sharing one home. Never run real systemctl or SSH."""
 
 import contextlib
@@ -62,6 +63,32 @@ class UserServiceTests(unittest.TestCase):
         installer.install(music)
         self.assertEqual(set(music.managed_iocs()), {'ioc_mbs', 'ioc_nhv', 'ioc_phv'})
         self.assertEqual(self.manager.managed_iocs(), ['ioc_mbs'])
+
+    def test_project_install_is_scoped_to_one_eligible_ioc_and_checkout(self):
+        self.hostname.return_value = 'PC2'
+        music = node_screens.ScreenManager(self.root)
+        for name in ('ioc_phv', 'ioc_nhv', 'ioc_mbs'):
+            directory = self.root / name
+            directory.mkdir()
+            (directory / 'run.sh').symlink_to('/bin/true')
+            music.iocs[name].update(directory=str(directory), command=['run.sh'])
+        with patch.object(Path, 'cwd', return_value=self.root / 'ioc_phv'):
+            installer.install(music, project_ioc='ioc_phv', dry_run=True)
+            self.assertFalse(self.config.exists())
+            with self.assertRaisesRegex(RuntimeError, 'configured for'):
+                installer.install(music, project_ioc='ioc_nhv')
+            with self.assertRaisesRegex(RuntimeError, 'No eligible'):
+                installer.install(self.manager, project_ioc='ioc_phv')
+            installer.install(music, project_ioc='ioc_phv')
+        self.assertEqual(music.managed_iocs(), ['ioc_phv'])
+        self.run.assert_any_call('systemctl', '--user', 'enable', '--now',
+                                 'sfrs-ioc@ioc_phv.service')
+        with patch.object(Path, 'cwd', return_value=self.root / 'ioc_nhv'):
+            installer.install(music, project_ioc='ioc_nhv')
+        self.assertEqual(set(music.managed_iocs()), {'ioc_phv', 'ioc_nhv'})
+        self.run.assert_any_call('systemctl', '--user', 'enable', '--now',
+                                 'sfrs-ioc@ioc_nhv.service')
+        self.assertFalse(music.ioc_marker('ioc_mbs').exists())
 
     def test_group_override_cannot_authorize_new_services(self):
         for host in ('pc3', 'unknown'):

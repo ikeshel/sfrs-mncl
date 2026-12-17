@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Irakli Keshelashvili <i.keshelashvili@gsi.de>
 """Install and start supervised IOC user services on this active MBS node."""
 
 import argparse
@@ -59,11 +60,18 @@ def check_conflicts(manager, name, sessions):
                        f'PIDs {sorted(pids)}. Inspect and close any unmanaged instances first.')
 
 
-def install(manager, dry_run=False, allow_no_linger=False, mbs_only=False):
-    names = [name for name in manager.ioc_names() if not mbs_only or name == 'ioc_mbs']
+def install(manager, dry_run=False, allow_no_linger=False, mbs_only=False, project_ioc=None):
+    selected = 'ioc_mbs' if mbs_only else project_ioc
+    names = [name for name in manager.ioc_names() if selected is None or name == selected]
     if not names:
         raise RuntimeError(f'No eligible IOCs for {manager.host}. Check the active host and '
                            'group in config/mbs_nodes.yaml.')
+    if project_ioc is not None:
+        # Only install the checkout that systemd will actually run. Allow PHV/NHV symlinks.
+        directory = Path(manager.iocs[project_ioc]['directory']).expanduser().resolve()
+        if directory != Path.cwd():
+            raise RuntimeError(f'{project_ioc} is configured for {directory}, not {Path.cwd()}. '
+                               'Check config/screen_iocs.yaml.')
     units = [node_screens.ioc_unit(name) for name in names]
     print(f'Selected for {manager.host} ({manager.host_group}): {" ".join(units)}', flush=True)
     if manager.root != (Path.home() / 'sfrs-mncl').resolve():
@@ -110,8 +118,11 @@ def main(argv=None):
         'Stop any manually started IOCs and close their Screen sessions before installing.'))
     parser.add_argument('--dry-run', action='store_true',
                         help='check this host and report selected units without changing anything')
-    parser.add_argument('--mbs-only', action='store_true',
-                        help='install only the monitoring IOC and leave existing HV services alone')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--mbs-only', action='store_true',
+                           help='install only the monitoring IOC and leave existing HV services alone')
+    selection.add_argument('--project-ioc', metavar='NAME',
+                           help='install only NAME from its configured IOC project directory')
     parser.add_argument('--allow-no-linger', action='store_true',
                         help='allow startup on login only, with no guarantee after logout')
     args = parser.parse_args(argv)

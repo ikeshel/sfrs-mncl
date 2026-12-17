@@ -3,7 +3,7 @@
 Python/PyQt6 desktop tools for managing Super-FRS MBS acquisition nodes,
 controlling detector electronics, and monitoring EPICS process variables.
 
-Author: i.keshelashvili@gsi.de
+Author: Irakli Keshelashvili <i.keshelashvili@gsi.de>
 
 ## Desktop prerequisites
 
@@ -275,6 +275,15 @@ must also be mounted when the user manager starts. Review other enabled user
 services in that home, as they can also start at boot.
 
 #### Install on a selected PC
+
+For a single service, run `./scripts/install_service.sh --dry-run` from the
+corresponding built IOC project, then omit `--dry-run` to enable and start it.
+Each project calls this checkout's `scripts/install_ioc_services.py` with
+`--project-ioc` and its own Screen name. The installer checks the node assignment
+and that the project directory matches `config/screen_iocs.yaml`. On MUSIC PCs
+this allows PHV and NHV to be enrolled independently. Starting NHV writes its
+configured ramp rates. The existing all-IOC and monitoring-only commands below
+also remain available.
 
 Run as `ikeshel` in the shared checkout. Start with one monitoring IOC, for
 example on X86L-235. The dry run checks the host, user manager, lingering,
